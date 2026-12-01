@@ -17,6 +17,7 @@ import Calendarios from '../componentes/integraciones/Calendarios';
 import { LogoApp, LogosApilados, type App } from '../componentes/integraciones/LogoApp';
 import { useGuiaUrl } from '../componentes/integraciones/useGuiaUrl';
 import { useConexiones, esAgenda, type ClaveApp, type EstadoApp } from '../componentes/integraciones/useConexiones';
+import { SOLO_MANYCHAT } from '../modo';
 
 // Configuración, en pestañas que se pasan con el dedo (y quedan en la URL):
 // Conexiones · Equipo · Tu negocio · Para técnicos.
@@ -32,7 +33,7 @@ const TABS: Array<{ id: Tab; etiqueta: string }> = [
   { id: 'equipo', etiqueta: 'Equipo' },
   { id: 'negocio', etiqueta: 'Tu negocio' },
   { id: 'tecnicos', etiqueta: 'Para técnicos' },
-];
+].filter((t) => !SOLO_MANYCHAT || t.id === 'conexiones' || t.id === 'calendario') as Array<{ id: Tab; etiqueta: string }>;
 
 const APPS: Record<ClaveApp, { titulo: string; descripcion: string; logo: App }> = {
   instagram: { titulo: 'Instagram', descripcion: 'Tus reels con métricas, y los DMs y comentarios en el Chat.', logo: 'instagram' },
@@ -43,11 +44,15 @@ const APPS: Record<ClaveApp, { titulo: string; descripcion: string; logo: App }>
   claude: { titulo: 'Tu Claude', descripcion: 'Preguntale a Claude por tus ventas y leads.', logo: 'claude' },
 };
 const CLAVES = Object.keys(APPS) as ClaveApp[];
-const GRUPOS: Array<{ titulo: string; apps: ClaveApp[] }> = [
-  { titulo: 'Para que entren leads', apps: ['instagram', 'manychat'] },
-  { titulo: 'Para agendar y cobrar', apps: ['agenda', 'pagos'] },
-  { titulo: 'Extras', apps: ['zapier', 'claude'] },
-];
+const GRUPOS: Array<{ titulo: string; apps: ClaveApp[] }> = SOLO_MANYCHAT
+  // Versión solo automensajes: lo único que hace falta es Instagram (el calendario va en su pestaña).
+  ? [{ titulo: 'Para que lleguen los mensajes', apps: ['instagram'] }]
+  : [
+    { titulo: 'Para que entren leads', apps: ['instagram', 'manychat'] },
+    { titulo: 'Para agendar y cobrar', apps: ['agenda', 'pagos'] },
+    { titulo: 'Extras', apps: ['zapier', 'claude'] },
+  ];
+const VISIBLES: ClaveApp[] = GRUPOS.flatMap((g) => g.apps);
 /** Orden recomendado: la primera sin conectar lleva "Empezá por acá". */
 const ORDEN: ClaveApp[] = ['instagram', 'manychat', 'agenda', 'pagos'];
 
@@ -190,8 +195,8 @@ export default function Conexiones() {
   }
 
   const listas = Boolean(resumen);
-  const recomendada = listas ? ORDEN.find((k) => estados[k].estado === 'desconectado') ?? null : null;
-  const conectadas = CLAVES.filter((k) => estados[k].estado === 'conectado').length;
+  const recomendada = listas ? ORDEN.filter((k) => VISIBLES.includes(k)).find((k) => estados[k].estado === 'desconectado') ?? null : null;
+  const conectadas = VISIBLES.filter((k) => estados[k].estado === 'conectado').length;
 
   const contenidoConexiones = primeraVez && !resumen && !errorResumen ? (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -216,7 +221,7 @@ export default function Conexiones() {
         </Banner>
       )}
       <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
-        <span><span className="cifras font-semibold text-[var(--text-primary)]">{conectadas}</span> de {CLAVES.length} conectadas</span>
+        <span><span className="cifras font-semibold text-[var(--text-primary)]">{conectadas}</span> de {VISIBLES.length} conectadas</span>
         {cargando && <span className="text-[var(--text-muted)]">Actualizando…</span>}
       </div>
       <div className="grid gap-x-4 gap-y-5 lg:grid-cols-3">
@@ -244,7 +249,7 @@ export default function Conexiones() {
   const k = guia.abierta;
   return (
     <div className="px-4 py-5 lg:px-8">
-      <Cabecera titulo="Configuración" subtitulo="Conectá tus apps, sumá a tu equipo y cargá los datos de tu negocio." />
+      <Cabecera titulo="Configuración" subtitulo={SOLO_MANYCHAT ? 'Conectá tu Instagram y armá tu calendario.' : 'Conectá tus apps, sumá a tu equipo y cargá los datos de tu negocio.'} />
 
       <div className="sticky top-0 z-20 mt-3 md:static" style={{ background: 'var(--page-plane)' }}>
         <Pestanas pestanas={TABS} actual={tab} onCambiar={setTab} />

@@ -8,6 +8,7 @@ import { useFicha } from './componentes/useFicha';
 import BuscadorGlobal, { useAtajoBuscar } from './componentes/BuscadorGlobal';
 import FranjaPrueba from './componentes/DatosPrueba';
 import ErrorPantalla from './componentes/ErrorPantalla';
+import { SOLO_MANYCHAT } from './modo';
 import {
   ProveedorAvisos, Menu, ItemMenu, SeparadorMenu, Boton, Campo, Dialogo, Entrada, EsqueletoPantalla, useTema, type Tema,
 } from './ui';
@@ -39,7 +40,7 @@ const Flujos = pantalla(() => import('./paginas/Flujos'));
 const Finanzas = pantalla(() => import('./paginas/Finanzas'));
 const Chat = pantalla(() => import('./paginas/Chat'));
 const FichaLead = pantalla(() => import('./componentes/FichaLead'));
-const PANTALLAS = [Panel, Chat, Pipeline, Leads, FichaLead, Contenidos, Flujos, Finanzas, Conexiones];
+const PANTALLAS = SOLO_MANYCHAT ? [Chat, Flujos, FichaLead, Conexiones] : [Panel, Chat, Pipeline, Leads, FichaLead, Contenidos, Flujos, Finanzas, Conexiones];
 
 // Ocho destinos, nada más. Recursos vive dentro del Chat, las reglas dentro
 // del Pipeline y las palabras de ManyChat dentro de Automensajes.
@@ -53,13 +54,18 @@ const AUTOMENSAJES: Destino = { a: '/flujos', etiqueta: 'Automensajes', icono: '
 const FINANZAS: Destino = { a: '/finanzas', etiqueta: 'Finanzas', icono: 'finanzas' };
 const CONFIG: Destino = { a: '/conexiones', etiqueta: 'Configuración', icono: 'reglas' };
 
-const GRUPOS: Array<{ rotulo?: string; items: Destino[] }> = [
-  { items: [PANEL] },
-  { rotulo: 'Día a día', items: [CHAT, PIPELINE, LEADS] },
-  { rotulo: 'Crecer', items: [CONTENIDOS, AUTOMENSAJES] },
-  { rotulo: 'Negocio', items: [FINANZAS, CONFIG] },
-];
-const TODOS: Destino[] = [PANEL, CHAT, PIPELINE, LEADS, CONTENIDOS, AUTOMENSAJES, FINANZAS, CONFIG];
+const GRUPOS: Array<{ rotulo?: string; items: Destino[] }> = SOLO_MANYCHAT
+  ? [
+    { items: [CHAT, AUTOMENSAJES] },
+    { rotulo: 'Ajustes', items: [CONFIG] },
+  ]
+  : [
+    { items: [PANEL] },
+    { rotulo: 'Día a día', items: [CHAT, PIPELINE, LEADS] },
+    { rotulo: 'Crecer', items: [CONTENIDOS, AUTOMENSAJES] },
+    { rotulo: 'Negocio', items: [FINANZAS, CONFIG] },
+  ];
+const TODOS: Destino[] = SOLO_MANYCHAT ? [CHAT, AUTOMENSAJES, CONFIG] : [PANEL, CHAT, PIPELINE, LEADS, CONTENIDOS, AUTOMENSAJES, FINANZAS, CONFIG];
 
 /**
  * Lo que ve cada rol. El setter y el closer, lo del día a día (sin plata ni
@@ -67,9 +73,11 @@ const TODOS: Destino[] = [PANEL, CHAT, PIPELINE, LEADS, CONTENIDOS, AUTOMENSAJES
  * van en la barra de abajo y el resto en "Más".
  */
 function permitidos(rol?: string): Destino[] {
-  if (rol === 'setter') return [CHAT, PIPELINE, LEADS, CONTENIDOS];
-  if (rol === 'closer') return [PIPELINE, CHAT, LEADS];
-  return TODOS;
+  const lista = rol === 'setter' ? [CHAT, PIPELINE, LEADS, CONTENIDOS]
+    : rol === 'closer' ? [PIPELINE, CHAT, LEADS]
+    : TODOS;
+  // Versión solo automensajes: el equipo de ventas ve el Chat (y el dueño, todo lo de esta versión).
+  return SOLO_MANYCHAT ? lista.filter((d) => TODOS.includes(d)) : lista;
 }
 
 /** ¿Hay internet? Para avisar con una banda fina en vez de dejar que todo falle en silencio. */
@@ -147,7 +155,7 @@ function Login() {
         <div>
           <span className="flex h-11 w-11 items-center justify-center rounded-md text-[15px] font-bold tracking-tight" style={{ background: 'var(--text-primary)', color: 'var(--page-plane)' }} aria-hidden>iC</span>
           <h1 className="mt-4 text-[24px] font-bold leading-tight tracking-tight">Entrá a InfoCRM</h1>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">Tus leads de Instagram, tu pipeline y tus ventas en un lugar.</p>
+          <p className="mt-1 text-[13px] text-[var(--text-muted)]">{SOLO_MANYCHAT ? 'Tu chat de Instagram y tus automensajes en un lugar.' : 'Tus leads de Instagram, tu pipeline y tus ventas en un lugar.'}</p>
         </div>
         {motivo === 'sesion' && (
           <p className="rounded-lg px-3 py-2 text-[12px]" style={{ background: 'var(--page-plane)', border: '1px solid var(--border-hairline)' }}>
@@ -445,21 +453,27 @@ export default function App() {
     <Enrutador>
       <Routes>
         <Route path="/login" element={<Login />} />
-        <Route path="/" element={<Protegida><Panel /></Protegida>} />
-        <Route path="/contenidos" element={<Protegida><Contenidos /></Protegida>} />
-        <Route path="/pipeline" element={<Protegida><Pipeline /></Protegida>} />
-        <Route path="/leads" element={<Protegida><Leads /></Protegida>} />
+        {SOLO_MANYCHAT ? (
+          <Route path="/" element={<Navigate to="/chat" replace />} />
+        ) : (
+          <>
+            <Route path="/" element={<Protegida><Panel /></Protegida>} />
+            <Route path="/contenidos" element={<Protegida><Contenidos /></Protegida>} />
+            <Route path="/pipeline" element={<Protegida><Pipeline /></Protegida>} />
+            <Route path="/leads" element={<Protegida><Leads /></Protegida>} />
+            <Route path="/finanzas" element={<Protegida><Finanzas /></Protegida>} />
+            <Route path="/reglas" element={<Navigate to="/pipeline?config=reglas" replace />} />
+          </>
+        )}
         <Route path="/flujos" element={<Protegida><Flujos /></Protegida>} />
         <Route path="/flujos/:flujoId" element={<Protegida><Flujos /></Protegida>} />
-        <Route path="/finanzas" element={<Protegida><Finanzas /></Protegida>} />
         <Route path="/chat" element={<Protegida><Chat /></Protegida>} />
         <Route path="/chat/:leadId" element={<Protegida><Chat /></Protegida>} />
         {/* Enlaces viejos: ahora viven dentro de otras pantallas */}
         <Route path="/recursos" element={<Navigate to="/chat?recursos=1" replace />} />
         <Route path="/automatizaciones" element={<Navigate to="/flujos?tab=manychat" replace />} />
-        <Route path="/reglas" element={<Navigate to="/pipeline?config=reglas" replace />} />
         <Route path="/conexiones" element={<Protegida><Conexiones /></Protegida>} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to={SOLO_MANYCHAT ? '/chat' : '/'} replace />} />
       </Routes>
     </Enrutador>
     </ProveedorAvisos>

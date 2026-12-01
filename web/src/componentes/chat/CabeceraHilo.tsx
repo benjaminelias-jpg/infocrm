@@ -8,6 +8,7 @@ import Icono from '../Iconos';
 import { fmtFecha } from '../../api';
 import { IconoChat } from './iconos';
 import { ChipAutomatizacion } from './Automatizacion';
+import { SOLO_MANYCHAT } from '../../modo';
 import { usePipelines, useUsuarios, yo } from './datos';
 import { ventanaRestante } from './util';
 import type { Espera, Etapa, Hilo, LeadHilo, Pipeline } from './tipos';
@@ -57,7 +58,7 @@ export function MenuEtapa({ lead, onElegir }: { lead: LeadHilo; onElegir: (e: Et
           {e.nombre}
         </ItemMenu>
       ))}
-      {pipe && (
+      {pipe && !SOLO_MANYCHAT && (
         <>
           <SeparadorMenu />
           <ItemMenu icono={<IconoChat nombre="pipeline" tam={15} />} onClick={() => navegar(`/pipeline?p=${pipe.id}`)}>Ver en el Pipeline</ItemMenu>

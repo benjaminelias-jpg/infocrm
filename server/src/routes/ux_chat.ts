@@ -21,7 +21,16 @@ function describirPrimerPaso(p: any): string {
     case 'enviar_recurso': return 'Le manda un audio o recurso';
     case 'enviar_calendario': return 'Le manda tu calendario';
     case 'condicion': return 'Revisa una condición';
-    default: return 'Arranca con un paso del lead';
+    case 'responder_comentario': return 'Responde su comentario (si vino de uno)';
+    case 'etiquetar': return 'Le pone una etiqueta';
+    case 'quitar_etiqueta': return 'Le saca una etiqueta';
+    case 'mover_etapa': return 'Lo mueve de etapa';
+    case 'asignar': return 'Lo asigna a alguien del equipo';
+    case 'notificar': return 'Le avisa al equipo';
+    case 'sumar': return 'Le suma puntos';
+    case 'webhook': return 'Avisa a otra app';
+    case 'router': return 'Reparte al azar entre caminos';
+    default: return 'Arranca con su primer paso';
   }
 }
 import { procesarEnviosProgramados } from '../modules/secuencias.js';

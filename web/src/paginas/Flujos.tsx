@@ -7,6 +7,7 @@ import Automatizaciones from './Automatizaciones';
 import GuiaInstagram from '../componentes/integraciones/GuiaInstagram';
 import MenuChat from '../componentes/MenuChat';
 import Icono from '../componentes/Iconos';
+import { SOLO_MANYCHAT } from '../modo';
 import {
   Banner, Boton, BotonFlotante, Buscador, Carrusel, Chip, Desplegable, Dialogo, Entrada, ErrorCarga, EsqueletoPantalla,
   FilaChips, Girando, Insignia, Interruptor, ItemMenu, Menu, Pestanas, SeparadorMenu, TituloSeccion, Vacio, useAviso, useEsMovil, useParamUrl,
@@ -198,7 +199,9 @@ export default function Flujos() {
   const navegar = useNavigate();
   const aviso = useAviso();
   const movil = useEsMovil(768);
-  const [tab, setTab] = useParamUrl<'flujos' | 'manychat'>('tab', 'flujos');
+  const [tabUrl, setTab] = useParamUrl<'flujos' | 'manychat'>('tab', 'flujos');
+  // Versión solo automensajes: sin la pestaña de palabras del ManyChat externo.
+  const tab = SOLO_MANYCHAT ? 'flujos' : tabUrl;
 
   const [flujos, setFlujos] = useState<any[] | null>(null);
   const [ctx, setCtx] = useState<Ctx>({ recursos: [], etapas: [], etiquetas: [], contenidos: [] });
@@ -276,8 +279,10 @@ export default function Flujos() {
   return (
     <div className="px-4 py-5 lg:px-8">
       <Cabecera titulo="Automensajes" subtitulo="Tu ManyChat propio: armá tus automensajes en una pizarra libre y el CRM responde solo." />
-      <Pestanas className="mt-3" actual={tab} onCambiar={setTab}
-        pestanas={[{ id: 'flujos', etiqueta: 'Mis automensajes', contador: flujos.length }, { id: 'manychat', etiqueta: 'Palabras de ManyChat' }]} />
+      {!SOLO_MANYCHAT && (
+        <Pestanas className="mt-3" actual={tab} onCambiar={setTab}
+          pestanas={[{ id: 'flujos', etiqueta: 'Mis automensajes', contador: flujos.length }, { id: 'manychat', etiqueta: 'Palabras de ManyChat' }]} />
+      )}
 
       {tab === 'manychat' ? (
         <div className="mt-3">
