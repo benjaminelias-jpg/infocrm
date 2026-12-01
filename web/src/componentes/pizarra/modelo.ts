@@ -40,6 +40,7 @@ export const DISPAROS: Array<{ v: string; t: string; icono: string; palabra: boo
   { v: 'boton', t: 'Toca un botón', icono: '👉', palabra: true, ph: 'texto o código del botón', ayuda: 'Botones de Instagram (menú, rompehielos).' },
   { v: 'anuncio', t: 'Entra por un link de DM o un anuncio', icono: '🔗', palabra: true, ph: 'ej. GUIA (el ref del link)', ayuda: 'Tu link: ig.me/m/TU_USUARIO?ref=GUIA — ponelo en la bio, historias o anuncios. Cada ref dispara su automensaje.' },
   { v: 'por_defecto', t: 'Respuesta por defecto', icono: '💤', palabra: false, ph: '', ayuda: 'Cuando escribe algo que no coincide con ningún otro automensaje (máx. 1 vez cada 24 h por persona).' },
+  { v: 'manual', t: 'Lo pongo yo desde el chat', icono: '⚡', palabra: false, ph: '', ayuda: 'No arranca solo: lo ponés vos desde la conversación (botón «Automatización»). Ideal para un seguimiento por si no contesta: sigue aunque le escribas vos, y si te contesta se corta solo.' },
 ];
 
 // ---------------------------------------------------------------------

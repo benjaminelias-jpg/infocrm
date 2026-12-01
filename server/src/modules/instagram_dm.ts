@@ -694,6 +694,13 @@ export interface ContextoFlujo {
   sinInstagram?: boolean;
   /** Ramas «Y también» que quedan por correr cuando termina la actual. */
   cola?: string[];
+  /**
+   * Lo puso alguien del equipo desde el Chat (no lo disparó Instagram): no lo
+   * corta que el setter escriba a mano, y se corta solo si el lead contesta.
+   */
+  manual?: boolean;
+  /** Quién lo puso (usuario del equipo). */
+  puestoPor?: string | null;
 }
 
 interface Corrida {
@@ -1108,9 +1115,9 @@ async function pausar(
 async function bifurcar(c: Corrida, destino: string) {
   const ctx: ContextoFlujo = { ...c.ctx, cola: [] };
   const ej = await queryOne(
-    `INSERT INTO flujo_ejecuciones (cuenta_id, flujo_id, lead_id, estado, contexto)
-     VALUES ($1,$2,$3,'ok',$4::jsonb) RETURNING id`,
-    [c.cuentaId, c.flujo.id, ctx.leadId ?? null, JSON.stringify(contextoPersistible(ctx))]);
+    `INSERT INTO flujo_ejecuciones (cuenta_id, flujo_id, lead_id, estado, contexto, manual, puesto_por)
+     VALUES ($1,$2,$3,'ok',$4::jsonb,$5,$6) RETURNING id`,
+    [c.cuentaId, c.flujo.id, ctx.leadId ?? null, JSON.stringify(contextoPersistible(ctx)), !!ctx.manual, ctx.puestoPor ?? null]);
   const hija: Corrida = {
     cuentaId: c.cuentaId, flujo: c.flujo, grafo: c.grafo, ejecucionId: ej?.id ?? null, ctx,
     resultados: [], fallos: 0, envios: c.envios, pasosCorridos: c.pasosCorridos, nodoActual: destino, demora: c.demora,
@@ -1279,6 +1286,8 @@ function contextoPersistible(ctx: ContextoFlujo) {
     destinatarioIgId: ctx.destinatarioIgId ?? null, texto: ctx.texto ?? null,
     sinInstagram: ctx.sinInstagram ?? false,
     cola: ctx.cola ?? [],
+    manual: ctx.manual ?? false,
+    puestoPor: ctx.puestoPor ?? null,
   };
 }
 
@@ -1296,9 +1305,9 @@ export async function ejecutarFlujo(cuentaId: string, flujoId: string, ctx: Cont
   };
   if (!ctx.simular) {
     const ej = await queryOne(
-      `INSERT INTO flujo_ejecuciones (cuenta_id, flujo_id, lead_id, estado, contexto)
-       VALUES ($1,$2,$3,'ok',$4::jsonb) RETURNING id`,
-      [cuentaId, flujoId, ctx.leadId ?? null, JSON.stringify(contextoPersistible(ctx))]);
+      `INSERT INTO flujo_ejecuciones (cuenta_id, flujo_id, lead_id, estado, contexto, manual, puesto_por)
+       VALUES ($1,$2,$3,'ok',$4::jsonb,$5,$6) RETURNING id`,
+      [cuentaId, flujoId, ctx.leadId ?? null, JSON.stringify(contextoPersistible(ctx)), !!ctx.manual, ctx.puestoPor ?? null]);
     c.ejecucionId = ej?.id ?? null;
     await pool.query(
       `UPDATE flujos SET total_disparos = total_disparos + 1, ultimo_disparo_en = now() WHERE id=$1`,
@@ -1338,6 +1347,8 @@ async function reanudar(fila: any, entrada: Entrada) {
       texto: entrada.tipo === 'respuesta' ? entrada.texto : (ctxGuardado.texto ?? undefined),
       sinInstagram: !!ctxGuardado.sinInstagram,
       cola: Array.isArray(ctxGuardado.cola) ? ctxGuardado.cola : [],
+      manual: !!(fila.manual ?? ctxGuardado.manual),
+      puestoPor: fila.puesto_por ?? ctxGuardado.puestoPor ?? null,
     },
     resultados: Array.isArray(fila.resultado) ? fila.resultado : [],
     fallos: 0, envios: 1, pasosCorridos: 0, nodoActual: fila.nodo_id ?? null,
@@ -1468,9 +1479,87 @@ export async function procesarEsperasVencidas(cuentaId?: string, limite = 10): P
 /** Ejecuciones en pausa de un lead (para verlas en su ficha / chat). */
 export async function esperasDeLead(cuentaId: string, leadId: string) {
   return query(
-    `SELECT e.id, e.esperando, e.reanudar_en, e.actualizado_en, f.nombre AS flujo
+    `SELECT e.id, e.flujo_id, e.esperando, e.reanudar_en, e.actualizado_en, e.ejecutado_en, e.manual,
+            f.nombre AS flujo, u.nombre AS puesto_por
        FROM flujo_ejecuciones e JOIN flujos f ON f.id = e.flujo_id
+       LEFT JOIN usuarios u ON u.id = e.puesto_por
       WHERE e.cuenta_id = $1 AND e.lead_id = $2 AND e.estado = 'esperando'
       ORDER BY e.actualizado_en DESC`, [cuentaId, leadId]);
+}
+
+// ---------------------------------------------------------------------
+// Poner a un lead en un automensaje desde el Chat (a mano)
+// ---------------------------------------------------------------------
+
+export class ErrorAutomatizacion extends Error {}
+
+/**
+ * Pone al lead en un automensaje ahora mismo, sin palabra clave ni disparador:
+ * arranca desde su primer paso. Lo que el lead tenía esperando se corta (una
+ * automatización a la vez: así nunca le llegan dos seguimientos encima).
+ * Corre aunque los automensajes estén en pausa porque le escribe una persona:
+ * es justamente para dejarlo «por si no contesta» mientras lo atendés vos.
+ */
+export async function ponerEnFlujo(cuentaId: string, leadId: string, flujoId: string, usuarioId: string | null) {
+  const lead = await queryOne(`SELECT id, ig_user_id FROM leads WHERE cuenta_id = $1 AND id = $2`, [cuentaId, leadId]);
+  if (!lead) throw new ErrorAutomatizacion('No encontramos a este lead.');
+  const flujo = await queryOne(`SELECT id, nombre, pasos FROM flujos WHERE cuenta_id = $1 AND id = $2`, [cuentaId, flujoId]);
+  if (!flujo) throw new ErrorAutomatizacion('Ese automensaje ya no existe.');
+  const nodos = normalizarFlujo(flujo.pasos ?? []);
+  if (!nodos.some((n) => n.tipo !== 'inicio')) throw new ErrorAutomatizacion(`«${flujo.nombre}» todavía no tiene pasos: armalo en la pizarra.`);
+  const problemas = validarFlujo(nodos);
+  if (problemas.length) throw new ErrorAutomatizacion(`«${flujo.nombre}» tiene pasos sin completar: ${problemas[0]}`);
+
+  const cortadas = await query<{ nombre: string }>(
+    `WITH c AS (
+       UPDATE flujo_ejecuciones SET estado = 'cancelado', esperando = NULL, reanudar_en = NULL, actualizado_en = now()
+        WHERE cuenta_id = $1 AND lead_id = $2 AND estado = 'esperando'
+        RETURNING flujo_id)
+     SELECT DISTINCT f.nombre FROM c JOIN flujos f ON f.id = c.flujo_id`, [cuentaId, leadId]);
+
+  const r = await ejecutarFlujo(cuentaId, flujoId, {
+    leadId, destinatarioIgId: lead.ig_user_id ?? undefined, manual: true, puestoPor: usuarioId,
+  });
+  return {
+    flujo: flujo.nombre as string,
+    estado: r?.estado ?? null,
+    resultados: r?.resultados ?? [],
+    cortados: cortadas.map((c) => c.nombre).filter((n) => n !== flujo.nombre),
+  };
+}
+
+/** Saca al lead de un automensaje (o de todos): lo que esperaba ya no sale. */
+export async function sacarDeFlujo(cuentaId: string, leadId: string, flujoId?: string | null): Promise<number> {
+  const filas = await query(
+    `UPDATE flujo_ejecuciones SET estado = 'cancelado', esperando = NULL, reanudar_en = NULL, actualizado_en = now()
+      WHERE cuenta_id = $1 AND lead_id = $2 AND estado = 'esperando' ${flujoId ? 'AND flujo_id = $3' : ''}
+      RETURNING id`, flujoId ? [cuentaId, leadId, flujoId] : [cuentaId, leadId]);
+  return filas.length;
+}
+
+/** Automensajes puestos a mano que esperan a este lead (foto de dónde está cada uno). */
+export async function manualesEsperando(cuentaId: string, leadId: string): Promise<Array<{ id: number; nodo_id: string }>> {
+  return query(
+    `SELECT id, nodo_id FROM flujo_ejecuciones
+      WHERE cuenta_id = $1 AND lead_id = $2 AND estado = 'esperando' AND manual`, [cuentaId, leadId]);
+}
+
+/**
+ * El lead contestó: los automensajes puestos a mano «por si no contesta» se
+ * cortan solos (seguís vos). Solo los que siguen parados donde estaban antes
+ * del mensaje: si el mensaje hizo avanzar a uno (por «Si responde»), ese sigue.
+ */
+export async function cortarManualesPorRespuesta(cuentaId: string, antes: Array<{ id: number; nodo_id: string }>): Promise<number> {
+  if (!antes.length) return 0;
+  const filas = await query(
+    `UPDATE flujo_ejecuciones e
+        SET estado = 'cancelado', esperando = NULL, reanudar_en = NULL, actualizado_en = now(),
+            resultado = COALESCE(e.resultado, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
+              'paso', 'fin', 'nodo', e.nodo_id, 'texto', '✋ Te contestó: el seguimiento se cortó solo (seguís vos)'))
+       FROM unnest($2::bigint[], $3::text[]) AS a(id, nodo)
+      WHERE e.cuenta_id = $1 AND e.id = a.id AND e.nodo_id IS NOT DISTINCT FROM a.nodo AND e.estado = 'esperando'
+      RETURNING e.id`,
+    [cuentaId, antes.map((x) => x.id), antes.map((x) => x.nodo_id)]);
+  return filas.length;
 }
 

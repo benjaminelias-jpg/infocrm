@@ -16,9 +16,10 @@ import { alTerminarEnvio, descartar, deshacer, encolar, ESPERA_ATAJO_MS, limpiar
 import { IconoChat } from './iconos';
 import { ProbarLead } from './ProbarLead';
 import { Programados } from './Programados';
+import { DialogoAutomatizacion, type ResultadoPoner } from './Automatizacion';
 import { useHilo } from './useHilo';
 import { copiar, esTactil, fuenteEvento, haceCorto, iconoEvento, fmtEvento, primerNombre, rellenar } from './util';
-import type { Conversacion, Etapa, Hilo, LeadHilo, Pipeline } from './tipos';
+import type { Conversacion, Espera, Etapa, Hilo, LeadHilo, Pipeline } from './tipos';
 
 // La conversación abierta: cabecera con lo que se puede hacer sin salir del
 // chat, los mensajes, y abajo los atajos y la caja. Nunca se ve el hilo de
@@ -114,6 +115,7 @@ export function PanelHilo({
   const [mostrarSiguiente, setMostrarSiguiente] = useState(false);
   const [paleta, setPaleta] = useState(false);
   const [probar, setProbar] = useState(false);
+  const [automatizacion, setAutomatizacion] = useState(false);
   const [cierre, setCierre] = useState<{ tipo: 'venta' | 'perdido'; etapa: Etapa } | null>(null);
   const pendienteEtapa = useRef<{ timer: number; desde: Partial<LeadHilo> } | null>(null);
   const tactil = useMemo(() => esTactil(), []);
@@ -223,11 +225,25 @@ export function PanelHilo({
 
   // ---------------- Mandar ----------------
 
+  // Al escribirle a mano: los automensajes automáticos se cortan (lo hace el
+  // servidor); los que pusiste vos desde el chat siguen «por si no contesta».
+  const avisadoManual = useRef<string | null>(null);
   const avisarAutomensaje = useCallback(() => {
-    const e = hilo?.esperas?.[0];
-    if (!e) return;
-    aviso.info(`El automensaje «${e.flujo}» sigue activo con ${primerNombre(lead)}.`, { texto: 'Cortarlo', onClick: () => { cortar(); } });
-  }, [hilo, lead]); // eslint-disable-line react-hooks/exhaustive-deps
+    const esperas = hilo?.esperas ?? [];
+    const automatica = esperas.find((e) => !e.manual);
+    const manual = esperas.find((e) => e.manual);
+    if (automatica) {
+      aviso.info(`Como le escribís vos, se corta «${automatica.flujo}»: no le llegan mensajes automáticos encima.`);
+      return;
+    }
+    const clave = manual ? `${leadId}|${manual.flujo_id ?? manual.flujo}` : null;
+    if (manual && avisadoManual.current !== clave) {
+      avisadoManual.current = clave;
+      aviso.info(`«${manual.flujo}» sigue: si ${primerNombre(lead)} no te contesta, le escribe solo.`, {
+        texto: 'Sacarlo', onClick: () => { sacarAutomatizacion(manual.flujo_id ?? null); },
+      });
+    }
+  }, [hilo, lead, leadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function mandarTexto(texto: string) {
     encolar({ leadId, payload: { texto }, vista: { texto } });
@@ -330,14 +346,29 @@ export function PanelHilo({
     }
   }
 
-  async function cortar() {
-    const flujos = (hilo?.esperas ?? []).map((e) => `«${e.flujo}»`).join(', ');
+  // ---------------- Automatización (poner / sacar) ----------------
+
+  async function sacarAutomatizacion(flujoId?: string | null) {
+    const nombres = [...new Set((hilo?.esperas ?? []).filter((e) => !flujoId || e.flujo_id === flujoId).map((e) => `«${e.flujo}»`))].join(', ');
     try {
-      await api(`/ux/chat/${leadId}/cortar-automensajes`, { method: 'POST' });
-      parchear((h) => ({ ...h, esperas: [] }));
-      onCambioFila(leadId, { flujo_esperando: false });
-      aviso.exito(`Listo: ${flujos || 'el automensaje'} ya no le va a mandar nada a ${primerNombre(lead)}.`);
+      const r = await api<{ sacados: number; esperas: Espera[] }>(`/ux/chat/${leadId}/automatizacion/sacar`, { method: 'POST', json: { flujo_id: flujoId ?? null } });
+      parchear((h) => ({ ...h, esperas: r.esperas }));
+      onCambioFila(leadId, { flujo_esperando: r.esperas.length > 0 });
+      aviso.exito(`Listo: ${nombres || 'la automatización'} ya no le va a mandar nada a ${primerNombre(lead)}.`);
     } catch (err: any) { aviso.error(err.message); }
+  }
+
+  function alPonerAutomatizacion(r: ResultadoPoner) {
+    parchear((h) => ({ ...h, esperas: r.esperas }));
+    onCambioFila(leadId, { flujo_esperando: r.esperas.length > 0 });
+    avisadoManual.current = null;
+    const cortados = r.cortados.length ? ` Corté ${r.cortados.map((c) => `«${c}»`).join(', ')}.` : '';
+    aviso.exito(r.esperas.length
+      ? `Listo: ${primerNombre(lead)} está en «${r.flujo}». Si te contesta, se corta solo.${cortados}`
+      : `Listo: «${r.flujo}» ya corrió con ${primerNombre(lead)}.${cortados}`, {
+      texto: 'Deshacer', onClick: () => { sacarAutomatizacion(null); },
+    });
+    recargar(true);
   }
 
   const tarjeta = { lead_id: leadId, oportunidad_id: lead.oportunidad_id, valor: lead.valor, ig_username: lead.ig_username, nombre: lead.nombre };
@@ -365,6 +396,8 @@ export function PanelHilo({
             onClick={async () => { if (await copiar(`@${lead.ig_username}`)) aviso.exito(`Copiado: @${lead.ig_username}`); }}>Copiar @{lead.ig_username}</ItemMenu>
         </>
       )}
+      <ItemMenu icono={<IconoChat nombre="rayo" tam={16} />} onClick={() => setAutomatizacion(true)}
+        descripcion="Un seguimiento por si no te contesta">Poner en automatización…</ItemMenu>
       <SeparadorMenu />
       <ItemMenu icono={<IconoChat nombre="noleido" tam={12} />} onClick={() => onNoLeido(lead)}>Marcar como no leído</ItemMenu>
       <ItemMenu icono={<IconoChat nombre="archivar" tam={16} />} onClick={() => onArchivar(lead, !lead.archivado)}>
@@ -416,7 +449,8 @@ export function PanelHilo({
       <CabeceraHilo lead={lead} ventana={ventana} esperas={hilo?.esperas ?? []} cargando={!hilo}
         unaColumna={unaColumna} igConectado={ig === 'conectado' || ig === null}
         onVolver={onVolver} onAnterior={onAnterior} onSiguiente={onSiguiente} onFicha={() => ficha.abrir(leadId)}
-        onEtapa={elegirEtapa} onAsignar={asignar} onCortar={cortar} menu={menu} />
+        onEtapa={elegirEtapa} onAsignar={asignar} menu={menu}
+        onPonerAutomatizacion={() => setAutomatizacion(true)} onSacarAutomatizacion={sacarAutomatizacion} />
       {avisoArriba}
 
       <div className="relative min-h-0 flex-1">
@@ -469,6 +503,8 @@ export function PanelHilo({
       <PaletaAtajos abierto={paleta} onCerrar={() => setPaleta(false)} items={atajos} onUsar={usarAtajo}
         onCrear={onCrearAtajo} onGestionar={onGestionarAtajos} />
       {esDueno() && <ProbarLead abierto={probar} onCerrar={() => setProbar(false)} leadId={leadId} nombre={primerNombre(lead)} onListo={() => recargar(true)} />}
+      <DialogoAutomatizacion abierto={automatizacion} onCerrar={() => setAutomatizacion(false)} leadId={leadId} nombre={primerNombre(lead)}
+        ventana={hilo?.ventana ?? null} actual={hilo?.esperas ?? []} onPuesto={alPonerAutomatizacion} />
       {cierre?.tipo === 'venta' && (
         <DialogoVenta tarjeta={tarjeta} etapa={cierre.etapa} onCerrar={() => setCierre(null)}
           onListo={(_registrada, texto) => alCerrarCierre(texto)} />

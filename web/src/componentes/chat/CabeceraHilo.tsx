@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BotonConfirmar, BotonIcono, Boton, Dialogo, IdentidadLead, Insignia, ItemMenu, Menu, SeparadorMenu, useDeslizar,
-  type Tono,
+  nombreVisible, type Tono,
 } from '../../ui';
 import Icono from '../Iconos';
 import { fmtFecha } from '../../api';
 import { IconoChat } from './iconos';
+import { ChipAutomatizacion } from './Automatizacion';
 import { usePipelines, useUsuarios, yo } from './datos';
 import { ventanaRestante } from './util';
 import type { Espera, Etapa, Hilo, LeadHilo, Pipeline } from './tipos';
@@ -180,12 +181,12 @@ export function InsigniaAutomensaje({ esperas, onCortar }: { esperas: Espera[]; 
 
 export function CabeceraHilo({
   lead, ventana, esperas, cargando, unaColumna, igConectado, onVolver, onAnterior, onSiguiente, onFicha,
-  onEtapa, onAsignar, onCortar, menu,
+  onEtapa, onAsignar, onPonerAutomatizacion, onSacarAutomatizacion, menu,
 }: {
   lead: LeadHilo; ventana: Hilo['ventana'] | null; esperas: Espera[]; cargando: boolean; unaColumna: boolean; igConectado: boolean;
   onVolver: () => void; onAnterior: (() => void) | null; onSiguiente: (() => void) | null; onFicha: () => void;
   onEtapa: (e: Etapa, p: Pipeline) => void; onAsignar: (usuarioId: string | null, nombre: string | null) => void;
-  onCortar: () => Promise<void> | void; menu: React.ReactNode;
+  onPonerAutomatizacion: () => void; onSacarAutomatizacion: (flujoId?: string | null) => Promise<void> | void; menu: React.ReactNode;
 }) {
   // En el celular: deslizar la cabecera pasa a la conversación siguiente o anterior.
   const ref = useDeslizar<HTMLDivElement>({ onIzquierda: () => onSiguiente?.(), onDerecha: () => onAnterior?.() });
@@ -219,7 +220,8 @@ export function CabeceraHilo({
             <MenuEtapa lead={lead} onElegir={onEtapa} />
             <MenuResponsable lead={lead} onAsignar={onAsignar} />
             {ventana && igConectado && <InsigniaVentana ventana={ventana} />}
-            <InsigniaAutomensaje esperas={esperas} onCortar={onCortar} />
+            <ChipAutomatizacion esperas={esperas} nombre={nombreVisible(lead.nombre, lead.ig_username)}
+              onPoner={onPonerAutomatizacion} onSacar={onSacarAutomatizacion} />
           </>
         )}
       </div>

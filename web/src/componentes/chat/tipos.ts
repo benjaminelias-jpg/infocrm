@@ -62,7 +62,17 @@ export interface Mensaje {
   tipo: 'texto' | 'audio' | 'imagen' | 'recurso';
 }
 
-export interface Espera { id: number | string; esperando: 'respuesta' | 'tiempo' | null; reanudar_en: string | null; flujo: string }
+export interface Espera {
+  id: number | string;
+  flujo_id?: string | null;
+  esperando: 'respuesta' | 'tiempo' | 'agenda' | null;
+  reanudar_en: string | null;
+  flujo: string;
+  /** Lo puso alguien del equipo desde el chat (sigue aunque le escribas; se corta si contesta). */
+  manual?: boolean;
+  /** Nombre de quien lo puso. */
+  puesto_por?: string | null;
+}
 
 export interface EventoLead { tipo: string; fuente: string | null; ocurrido_en: string; titulo: string | null; contenido: string | null }
 

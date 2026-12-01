@@ -20,7 +20,7 @@ import { revisarDMsDeTodas } from '../modules/instagram_chats.js';
 const ultimaRevision = new Map<string, number>();
 import { integracionInstagram } from '../modules/instagram.js';
 
-const DISPAROS = ['comentario', 'dm', 'historia', 'mencion', 'reaccion', 'boton', 'anuncio', 'por_defecto'] as const;
+const DISPAROS = ['comentario', 'dm', 'historia', 'mencion', 'reaccion', 'boton', 'anuncio', 'por_defecto', 'manual'] as const;
 const PASO = z.object({ tipo: z.string() }).passthrough();
 const esquemaFlujo = z.object({
   nombre: z.string().min(1),

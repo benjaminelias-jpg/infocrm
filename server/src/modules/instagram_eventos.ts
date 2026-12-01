@@ -1,7 +1,9 @@
 import { pool, query, queryOne } from '../db/pool.js';
 import { registrarEvento } from './eventos.js';
 import { integracionInstagram, credsUsables } from './instagram.js';
-import { ejecutarFlujo, reanudarPorMensaje, coincidePalabra } from './instagram_dm.js';
+import {
+  ejecutarFlujo, reanudarPorMensaje, coincidePalabra, manualesEsperando, cortarManualesPorRespuesta,
+} from './instagram_dm.js';
 
 // =====================================================================
 // Disparadores de Instagram: traduce el webhook de Meta a eventos simples
@@ -257,16 +259,23 @@ export async function procesarEventoInstagram(cuentaId: string, ev: EventoIG): P
     }
   }
 
-  // 2b. Alguien del equipo le está respondiendo a mano: los automensajes no se meten
+  // 3. ¿Un flujo de este lead estaba esperando su respuesta? Se reanuda ahí
+  // (también con los automensajes en pausa: lo que ya esperaba su respuesta
+  // tiene que enterarse de que contestó). Los que le pusieron a mano desde el
+  // Chat «por si no contesta» y no avanzaron con este mensaje se cortan solos.
+  const contesta = ['dm', 'boton', 'historia', 'anuncio'].includes(ev.tipo);
+  if (contesta) {
+    const manuales = await manualesEsperando(cuentaId, lead.id);
+    const consumido = await reanudarPorMensaje(cuentaId, lead.id, { texto: ev.texto, payload: ev.payload });
+    const cortados = await cortarManualesPorRespuesta(cuentaId, manuales).catch(() => 0);
+    if (consumido) return { leadId: lead.id, reanudado: true, ...(cortados ? { seguimiento_cortado: cortados } : {}) };
+    if (cortados) return { leadId: lead.id, seguimiento_cortado: cortados };
+  }
+
+  // 3b. Alguien del equipo le está respondiendo a mano: los automensajes no arrancan
   // en esa charla. Un comentario nuevo en una publicación es un pedido nuevo: ese sí dispara.
   const pausa = await queryOne(`SELECT automensajes_pausados_hasta > now() AS pausado FROM leads WHERE id = $1`, [lead.id]);
   if (pausa?.pausado && !ev.sinInstagram && ev.tipo !== 'comentario') return { leadId: lead.id, pausado: 'le está respondiendo una persona del equipo' };
-
-  // 3. ¿Un flujo de este lead estaba esperando su respuesta? Se reanuda ahí.
-  if (['dm', 'boton', 'historia', 'anuncio'].includes(ev.tipo)) {
-    const consumido = await reanudarPorMensaje(cuentaId, lead.id, { texto: ev.texto, payload: ev.payload });
-    if (consumido) return { leadId: lead.id, reanudado: true };
-  }
 
   // 4. Si no, el flujo que corresponda a este disparador.
   const flujo = await elegirFlujo(cuentaId, ev);

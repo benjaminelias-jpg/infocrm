@@ -49,6 +49,24 @@ const cumple = (r: any, req: Requisito) => (req === 'leadmagnet' ? TIPOS_LEAD_MA
 
 const PLANTILLAS: Plantilla[] = [
   {
+    slug: 'seguimiento-chat', nombre: 'Seguimiento después del calendario', icono: '⚡', disparo: 'manual', palabra_clave: '',
+    desc: 'Lo ponés vos desde el chat después de mandarle el calendario. Si en 3 h no contesta ni agenda, le escribe; si sigue sin contestar, otro mensaje 18 h después. Si te contesta, se corta solo.',
+    pasos: () => [
+      // 3 h + 18 h = 21 h: entra en las 24 h que Instagram deja escribirle desde su último mensaje.
+      n('esperar_respuesta', { limite_min: 180, sin: [
+        n('condicion', { campo: 'agendo', si: [], no: [
+          n('enviar_dm', { texto: '¡Hola {{nombre}}! ¿Pudiste ver los horarios? Si no te queda ninguno, decime y lo acomodamos 🙌' }),
+          n('esperar_respuesta', { limite_min: 1080, sin: [
+            n('condicion', { campo: 'agendo', si: [], no: [
+              n('enviar_dm', { texto: '{{nombre}}, ¿lo vemos esta semana? Decime qué día y horario te queda cómodo y te lo reservo 📅' }),
+              n('etiquetar', { etiqueta: 'seguimiento-sin-respuesta' }),
+            ] }),
+          ] }),
+        ] }),
+      ] }),
+    ],
+  },
+  {
     slug: 'lead-magnet-filtro', nombre: 'Lead magnet con filtro y seguimiento', icono: '🧲', disparo: 'comentario', palabra_clave: 'GUIA',
     requiere: ['audio', 'leadmagnet'],
     desc: 'Comentan GUIA → una pregunta que filtra (etiqueta según lo que toca) → pasa de etapa → tu audio y tu lead magnet. Si agradece, a las 20 h le preguntás cómo le fue; si no responde en 22 h, seguimiento y otra etiqueta.',
@@ -429,7 +447,9 @@ function FilaAutomensaje({ fl, ig, choque, onAbrir, onProbar, onActivo, onDuplic
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <Interruptor activo={fl.activo} onCambiar={onActivo} etiqueta={<span className="hidden sm:inline">{fl.activo ? 'Activo' : 'En pausa'}</span>} />
+        {fl.disparo === 'manual'
+          ? <span className="px-1 text-[12px] text-[var(--text-muted)]" title="No arranca solo: lo ponés desde la conversación">Desde el chat</span>
+          : <Interruptor activo={fl.activo} onCambiar={onActivo} etiqueta={<span className="hidden sm:inline">{fl.activo ? 'Activo' : 'En pausa'}</span>} />}
         <Menu alinear="derecha" ancho={220} disparador={({ alternar, ref, abierto }) => (
           <button ref={ref} type="button" onClick={alternar} aria-label="Más acciones" aria-expanded={abierto}
             className="ui-foco flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--page-plane)]">
@@ -525,6 +545,7 @@ function resumenFlujo(form: any, ctx: Ctx): string {
     reaccion: 'Cuando alguien reaccione a un mensaje tuyo',
     boton: 'Cuando alguien toque un botón',
     anuncio: 'Cuando alguien venga de un anuncio',
+    manual: 'Cuando lo pongas vos desde el chat',
   }[form.disparo as string] ?? d?.t ?? 'Cuando pase el disparador';
   const mapa = new Map<string, Paso>((form.pasos ?? []).map((p: Paso) => [p.id, p]));
   const primeros: string[] = [];
@@ -630,7 +651,11 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
     }
     if (!silencioso) setGuardando(true);
     const formEnviado = form;
-    const cuerpo = { ...form, palabra_clave: String(form.palabra_clave ?? '').trim() || null, contenido_id: form.contenido_id || null };
+    // «Lo pongo yo desde el chat» no arranca solo: siempre queda disponible (activo) si está completo.
+    const cuerpo = {
+      ...form, palabra_clave: String(form.palabra_clave ?? '').trim() || null, contenido_id: form.contenido_id || null,
+      ...(form.disparo === 'manual' ? { activo: true } : {}),
+    };
     try {
       const r = editando
         ? await api<any>(`/flujos/${editando}`, { method: 'PATCH', json: cuerpo })
@@ -651,7 +676,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
         aviso.error(`Se guardó en pausa: ${plural(r.avisos.length, 'cosa', 'cosas')} por completar.`, primero ? { texto: 'Ver', onClick: () => setEnfocar({ id: primero, n: Date.now() }) } : undefined);
       } else {
         aviso.exito(r.activo ? 'Guardado ✓ · está activo' : 'Guardado ✓ (en pausa)');
-        if (!r.activo && eraNuevo) setActivar(true);
+        if (!r.activo && eraNuevo && formEnviado.disparo !== 'manual') setActivar(true);
       }
       onCambio();
       return r;
@@ -745,7 +770,9 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
           <Entrada id="nombre-automensaje" value={form.nombre} onChange={(e) => setForm((f: any) => ({ ...f, nombre: e.target.value }))}
             placeholder="Nombre del automensaje" className="!w-[280px] font-medium" aria-label="Nombre del automensaje" />
         )}
-        {!movil && <Interruptor activo={form.activo} onCambiar={cambiarActivo} etiqueta={form.activo ? 'Activo' : 'En pausa'} />}
+        {!movil && (form.disparo === 'manual'
+          ? <span className="text-[12px] text-[var(--text-muted)]" title="No arranca solo: lo ponés desde la conversación">⚡ Se pone desde el chat</span>
+          : <Interruptor activo={form.activo} onCambiar={cambiarActivo} etiqueta={form.activo ? 'Activo' : 'En pausa'} />)}
         {!movil && chipRevision}
         <div className="flex-1" />
         {movil ? (
@@ -754,7 +781,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
               className="ui-foco flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--page-plane)]"><Icono nombre="puntos" tam={18} /></button>
           )}>
             <ItemMenu icono="▷" onClick={() => probar()}>Probar (no guarda ni manda nada)</ItemMenu>
-            <ItemMenu icono={form.activo ? '⏸' : '▶'} onClick={() => cambiarActivo(!form.activo)}>{form.activo ? 'Pausar' : 'Activar'}</ItemMenu>
+            {form.disparo !== 'manual' && <ItemMenu icono={form.activo ? '⏸' : '▶'} onClick={() => cambiarActivo(!form.activo)}>{form.activo ? 'Pausar' : 'Activar'}</ItemMenu>}
             <ItemMenu icono="✏️" onClick={() => setRenombrar(true)}>Cambiar el nombre</ItemMenu>
           </Menu>
         ) : (

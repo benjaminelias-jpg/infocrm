@@ -3,7 +3,27 @@ import { z } from 'zod';
 import { pool, query, queryOne } from '../db/pool.js';
 import { noEncontrado, peticionInvalida } from '../lib/errores.js';
 import { moverEtapa } from '../modules/pipeline.js';
-import { procesarEsperasVencidas } from '../modules/instagram_dm.js';
+import {
+  procesarEsperasVencidas, ponerEnFlujo, sacarDeFlujo, esperasDeLead, normalizarPasos, validarFlujo, ErrorAutomatizacion,
+} from '../modules/instagram_dm.js';
+
+/** «Espera su respuesta (3 h)», «Manda: «¿Pudiste ver…»»: para elegir el automensaje sin abrirlo. */
+function describirPrimerPaso(p: any): string {
+  const horas = (min: number) => (min >= 60 ? `${Math.round((min / 60) * 10) / 10} h` : `${min} min`).replace('.', ',');
+  const lim = Number(p.limite_min) || 0;
+  const corto = (s: unknown) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > 48 ? `${t.slice(0, 47)}…` : t; };
+  switch (p.tipo) {
+    case 'esperar_respuesta': return lim ? `Espera su respuesta ${horas(lim)}` : 'Espera su respuesta';
+    case 'esperar_agenda': return lim ? `Espera a que agende ${horas(lim)}` : 'Espera a que agende';
+    case 'esperar': return `Espera ${horas(Math.max(0, Number(p.minutos) || 0))}`;
+    case 'enviar_dm': return `Le escribe «${corto(p.texto)}»`;
+    case 'pregunta': return `Le pregunta «${corto(p.texto)}»`;
+    case 'enviar_recurso': return 'Le manda un audio o recurso';
+    case 'enviar_calendario': return 'Le manda tu calendario';
+    case 'condicion': return 'Revisa una condición';
+    default: return 'Arranca con un paso del lead';
+  }
+}
 import { procesarEnviosProgramados } from '../modules/secuencias.js';
 
 // Rutas propias de la zona "chat" (mejoras de UX). Montadas en /api/ux/chat.
@@ -292,6 +312,52 @@ export default async function rutasUx_chat(app: FastifyInstance) {
     const leadId = leadIdDe(req);
     await pool.query(`UPDATE leads SET automensajes_pausados_hasta = NULL WHERE cuenta_id = $1 AND id = $2`, [req.sesion.cuentaId, leadId]);
     return { ok: true };
+  });
+
+  // ---------------- Poner al lead en un automensaje (a mano) ----------------
+
+  /**
+   * Automensajes que se pueden poner desde el Chat: primero los de disparador
+   * «Lo pongo yo desde el chat», después el resto (arrancan desde su primer paso).
+   */
+  app.get('/automatizaciones', async (req) => {
+    const filas = await query(
+      `SELECT f.id, f.nombre, f.disparo, f.activo, f.palabra_clave, f.pasos, f.actualizado_en,
+              (SELECT COUNT(*) FROM flujo_ejecuciones e WHERE e.flujo_id = f.id AND e.manual)::int AS veces_a_mano
+         FROM flujos f WHERE f.cuenta_id = $1
+        ORDER BY (f.disparo = 'manual') DESC, f.actualizado_en DESC`, [req.sesion.cuentaId]);
+    return filas.map((f: any) => {
+      const nodos = normalizarPasos(f.pasos ?? []).filter((n: any) => n.tipo !== 'inicio');
+      const mapa = new Map(normalizarPasos(f.pasos ?? []).map((n: any) => [n.id, n]));
+      const primero: any = mapa.get(normalizarPasos(f.pasos ?? []).find((n: any) => n.tipo === 'inicio')?.siguiente ?? '');
+      return {
+        id: f.id, nombre: f.nombre, disparo: f.disparo, activo: f.activo, palabra_clave: f.palabra_clave,
+        veces_a_mano: f.veces_a_mano,
+        pasos: nodos.length,
+        mensajes: nodos.filter((n: any) => ['enviar_dm', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'entregar_recurso'].includes(n.tipo)).length,
+        primer_paso: primero ? describirPrimerPaso(primero) : null,
+        problema: nodos.length ? (validarFlujo(normalizarPasos(f.pasos ?? []))[0] ?? null) : 'Todavía no tiene pasos.',
+      };
+    });
+  });
+
+  app.post('/:leadId/automatizacion', async (req, reply) => {
+    const leadId = leadIdDe(req);
+    const d = z.object({ flujo_id: z.string().uuid('Elegí un automensaje') }).parse(req.body);
+    try {
+      const r = await ponerEnFlujo(req.sesion.cuentaId, leadId, d.flujo_id, usuarioDe(req));
+      return reply.code(201).send({ ...r, esperas: await esperasDeLead(req.sesion.cuentaId, leadId) });
+    } catch (err: any) {
+      if (err instanceof ErrorAutomatizacion) throw peticionInvalida(err.message);
+      throw err;
+    }
+  });
+
+  app.post('/:leadId/automatizacion/sacar', async (req) => {
+    const leadId = leadIdDe(req);
+    const d = z.object({ flujo_id: z.string().uuid().nullable().optional() }).parse(req.body ?? {});
+    const sacados = await sacarDeFlujo(req.sesion.cuentaId, leadId, d.flujo_id ?? null);
+    return { sacados, esperas: await esperasDeLead(req.sesion.cuentaId, leadId) };
   });
 
   app.post('/:leadId/cortar-automensajes', async (req) => {

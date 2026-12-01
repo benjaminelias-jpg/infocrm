@@ -14,11 +14,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Una persona del equipo le escribió a mano: se cortan los automensajes que
  * esperaban a este lead y no arranca ninguno nuevo por unas horas (configurable).
+ * Los que el equipo le puso a mano desde el Chat («por si no contesta») siguen:
+ * se pusieron justamente para convivir con la charla a mano.
  */
 async function pausarPorHumano(cuentaId: string, leadId: string) {
   await pool.query(
     `UPDATE flujo_ejecuciones SET estado = 'cancelado', esperando = NULL, reanudar_en = NULL, actualizado_en = now()
-      WHERE cuenta_id = $1 AND lead_id = $2 AND estado = 'esperando'`, [cuentaId, leadId]);
+      WHERE cuenta_id = $1 AND lead_id = $2 AND estado = 'esperando' AND NOT manual`, [cuentaId, leadId]);
   await pool.query(
     `UPDATE leads SET automensajes_pausados_hasta = now() + make_interval(hours => (SELECT pausa_humana_horas FROM cuentas WHERE id = $1))
       WHERE cuenta_id = $1 AND id = $2 AND (SELECT pausa_humana_horas FROM cuentas WHERE id = $1) > 0`, [cuentaId, leadId]);
