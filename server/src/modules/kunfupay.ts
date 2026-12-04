@@ -143,6 +143,23 @@ export function ventaDesdeWebhook(data: any) {
   };
 }
 
+/** sale.completed no trae email: se pide la venta a la API pública (clientEmail, clientName). */
+export async function completarVenta(v: ReturnType<typeof ventaDesdeWebhook>) {
+  if (v.email || !v.id) return v;
+  const c = kunfupayConfig();
+  if (!c.clientId || !c.clientSecret) return v;
+  try {
+    const r = await fetch(`${c.apiBase}/public/sales/${encodeURIComponent(v.id)}`, {
+      headers: { 'x-client-id': c.clientId, 'x-client-secret': c.clientSecret },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!r.ok) return v;
+    const j: any = await r.json().catch(() => null);
+    const s = j?.data ?? j?.sale ?? j ?? {};
+    return { ...v, email: txt(s.clientEmail ?? s.email), nombre: v.nombre ?? txt(s.clientName) };
+  } catch { return v; }
+}
+
 const EVENTOS_VENTA = new Set([
   'sale.completed', 'external.payment.completed', 'external.productPayment.completed',
   'subscription.invoice.paid', 'external.subscription.payment_succeeded', 'payment_intent.succeeded',
@@ -168,7 +185,7 @@ export async function procesarWebhook(cuerpo: any) {
       cuentaId = c?.id ?? null; resultado = { desinstalada: !!c };
     } else if (EVENTOS_VENTA.has(event) && userId) {
       const c = await queryOne(`SELECT id, moneda FROM cuentas WHERE kunfupay_vendor_id = $1`, [String(userId)]);
-      const v = ventaDesdeWebhook(data);
+      const v = await completarVenta(ventaDesdeWebhook(data));
       if (!c) resultado = { ignorado: true, motivo: 'vendedor_sin_cuenta' };
       else if (!v.email) { cuentaId = c.id; resultado = { ignorado: true, motivo: 'venta_sin_email' }; }
       else {

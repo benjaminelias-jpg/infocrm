@@ -22,6 +22,9 @@ beforeAll(async () => {
     req.on('end', () => {
       llamadas.push({ url: req.url, headers: req.headers, cuerpo: JSON.parse(cuerpo || '{}') });
       const { token } = JSON.parse(cuerpo || '{}');
+      if (req.url === '/api/v1/public/sales/sale_real_9' && req.headers['x-client-secret'] === 'kfs_ok') {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ saleId: 'sale_real_9', clientEmail: 'real@ejemplo.com', clientName: 'Ana Real' })); return;
+      }
       if (req.url !== '/api/v1/public/embed/verify' || req.headers['x-client-secret'] !== 'kfs_ok') { res.writeHead(401).end('{}'); return; }
       if (token === 'token-vencido-123') { res.writeHead(401).end('{"error":"expired"}'); return; }
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
@@ -105,6 +108,15 @@ describe('Webhooks de Kunfupay', () => {
     expect(Number(ventas[0].valor)).toBe(497);
     const lead = await queryOne(`SELECT e.slug FROM leads l JOIN oportunidades o ON o.lead_id = l.id JOIN etapas e ON e.id = o.etapa_id WHERE l.cuenta_id = $1 AND l.email = 'comprador@ejemplo.com'`, [cuenta!.id]);
     expect(lead?.slug).toBe('venta');
+  });
+
+  it('sale.completed real (sin email) busca el comprador en /public/sales/:saleId', async () => {
+    const r = await webhook({ webhookId: `wh_real_${Date.now()}`, event: 'sale.completed', userId: VENDEDOR,
+      data: { saleId: 'sale_real_9', productId: 'p1', productName: 'Curso', price: 29.99, netPrice: 27, currency: 'EUR', paymentStatus: 'paid', country: 'ES', date: new Date().toISOString() } });
+    expect(r.json().venta).toBe(true);
+    const cuenta = await queryOne(`SELECT id FROM cuentas WHERE kunfupay_vendor_id = $1`, [VENDEDOR]);
+    const v = await queryOne(`SELECT v.precio_acordado AS valor FROM ventas v JOIN leads l ON l.id = v.lead_id WHERE v.cuenta_id = $1 AND l.email = 'real@ejemplo.com'`, [cuenta!.id]);
+    expect(Number(v?.valor)).toBe(29.99);
   });
 
   it('desinstalar la app marca la cuenta; volver a entrar la reactiva', async () => {
