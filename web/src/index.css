@@ -254,9 +254,9 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
 @media (max-width: 767px) {
   .con-barra-inf { --alto-barra-inf: calc(56px + env(safe-area-inset-bottom)); }
 }
-.alto-app { height: 100vh; height: 100dvh; }
+.alto-app { height: calc(100vh - var(--alto-arriba, 0px)); height: calc(100dvh - var(--alto-arriba, 0px)); }
 @media (max-width: 767px) {
-  .alto-app { height: calc(100vh - var(--alto-barra-inf)); height: calc(100dvh - var(--alto-barra-inf)); }
+  .alto-app { height: calc(100vh - var(--alto-arriba, 0px) - var(--alto-barra-inf)); height: calc(100dvh - var(--alto-arriba, 0px) - var(--alto-barra-inf)); }
 }
 .ui-sobre-barra { bottom: max(12px, calc(var(--alto-barra-inf) + 8px), env(safe-area-inset-bottom)); }
 .ui-sobre-barra-fab { bottom: max(20px, calc(var(--alto-barra-inf) + 14px), env(safe-area-inset-bottom)); }

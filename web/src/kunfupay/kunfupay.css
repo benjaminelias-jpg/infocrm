@@ -1,0 +1,71 @@
+/* ---------------------------------------------------------------------
+   El CRM dentro de Kunfupay: tokens de Morfeo (@kunfupay-company/ui).
+   Solo aplica con <html class="kfp"> (VITE_KUNFUPAY=1 o =demo); la app
+   normal no cambia. Mismas variables que usa todo el CRM, otros valores.
+   --------------------------------------------------------------------- */
+html.kfp {
+  --kfp-fuente: 'Plus Jakarta Sans', var(--font-jakarta, system-ui), -apple-system, 'Segoe UI', sans-serif;
+  --kfp-gutter: 24px;
+  --kfp-activo: #734bfc;
+  --kfp-fondo-panel: #f3f3f6;
+  --alto-replica: 0px;
+
+  --page-plane: #f9f9f9;
+  --surface-1: #ffffff;
+  --surface-2: #f4f4f5;
+  --surface-3: #e9e9ec;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --gridline: #ececf1;
+  --baseline: #d4d4d8;
+  --border-hairline: #ece9fb;
+  --tint: #f1edff;
+  --tint-texto: #5b33e0;
+  --ink: #18181b;
+  --on-ink: #ffffff;
+  --accion: #734bfc;
+  --accion-hover: #6236f5;
+  --series-1: #734bfc;
+  --sombra-flotante: 0 16px 40px -16px rgba(55, 30, 160, 0.28);
+  --ramp-1: #d9d0ff; --ramp-2: #bcb2ff; --ramp-3: #a08cff; --ramp-4: #8a6dfd;
+  --ramp-5: #734bfc; --ramp-6: #6236f5; --ramp-7: #5226dc; --ramp-8: #431fb5;
+}
+@media (prefers-color-scheme: dark) {
+  html.kfp:where(:not([data-theme='light'])) {
+    --kfp-activo: #bcb2ff; --kfp-fondo-panel: #0b0b0d;
+    --page-plane: #111114; --surface-1: #18181b; --surface-2: #232327; --surface-3: #2c2c31;
+    --text-primary: #f4f4f5; --text-secondary: #c4c4cc; --text-muted: #9a9aa3;
+    --gridline: #26262b; --baseline: #3a3a40; --border-hairline: rgba(188, 178, 255, 0.14);
+    --tint: #241c47; --tint-texto: #bcb2ff; --ink: #f4f4f5; --on-ink: #18181b;
+    --accion: #734bfc; --accion-hover: #8a6dfd; --series-1: #a08cff;
+    --ramp-1: #2b2160; --ramp-2: #3a2b86; --ramp-3: #4a35a8; --ramp-4: #5b40cf;
+    --ramp-5: #734bfc; --ramp-6: #8a6dfd; --ramp-7: #a08cff; --ramp-8: #bcb2ff;
+  }
+}
+html.kfp[data-theme='dark'] {
+  --kfp-activo: #bcb2ff; --kfp-fondo-panel: #0b0b0d;
+  --page-plane: #111114; --surface-1: #18181b; --surface-2: #232327; --surface-3: #2c2c31;
+  --text-primary: #f4f4f5; --text-secondary: #c4c4cc; --text-muted: #9a9aa3;
+  --gridline: #26262b; --baseline: #3a3a40; --border-hairline: rgba(188, 178, 255, 0.14);
+  --tint: #241c47; --tint-texto: #bcb2ff; --ink: #f4f4f5; --on-ink: #18181b;
+  --accion: #734bfc; --accion-hover: #8a6dfd; --series-1: #a08cff;
+  --ramp-1: #2b2160; --ramp-2: #3a2b86; --ramp-3: #4a35a8; --ramp-4: #5b40cf;
+  --ramp-5: #734bfc; --ramp-6: #8a6dfd; --ramp-7: #a08cff; --ramp-8: #bcb2ff;
+}
+html.kfp body { font-family: var(--kfp-fuente); }
+html.kfp .tarjeta { border-radius: 16px; border-color: var(--border-hairline); }
+
+/* Alto disponible: la fila de pestañas (y, en la demo, la barra y los márgenes del panel) no cuentan. */
+html.kfp .kfp-crm { --alto-arriba: calc(var(--alto-replica) + 58px); }
+html.kfp .kfp-pestanas { height: 58px; }
+@media (max-width: 900px) { html.kfp { --kfp-gutter: 12px; } }
+
+/* Demo con la réplica del panel: la app vive en una caja con su propio scroll,
+   igual que el iframe del panel real. */
+html.kfp .kfp-replica { --alto-replica: 64px; height: 100vh; height: 100dvh; overflow: hidden; }
+html.kfp .kfp-barra { height: 64px; }
+@media (min-width: 1024px) {
+  html.kfp .kfp-replica { --alto-replica: 148px; } /* 20 arriba + 88 barra + 20 + 20 abajo */
+  html.kfp .kfp-barra { height: 88px; margin-bottom: 20px; }
+}

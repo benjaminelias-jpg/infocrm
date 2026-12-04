@@ -23,6 +23,14 @@ export const pool = new pg.Pool({
   connectionTimeoutMillis: 10_000,
 });
 
+/** `SET search_path` para vivir en un esquema propio (DB_SCHEMA). Vacío = no tocar nada. */
+export function sqlEsquema(esquema = config.dbSchema): string {
+  return esquema ? `SET search_path TO "${esquema}", public, extensions` : '';
+}
+// Cada conexión nueva del pool arranca en el esquema del CRM. (Con un pooler en
+// modo transacción esto no se conserva: usar la conexión directa o de sesión.)
+if (config.dbSchema) pool.on('connect', (cliente) => { cliente.query(sqlEsquema()).catch(() => {}); });
+
 export type Row = Record<string, any>;
 
 export async function query<T extends Row = Row>(

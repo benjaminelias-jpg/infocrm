@@ -42,6 +42,11 @@ export async function runMigrations(url = config.databaseUrl, silent = false) {
   const client = new pg.Client({ connectionString: url, ssl: sslDe(url) });
   await client.connect();
   try {
+    if (config.dbSchema) {
+      await client.query(`CREATE SCHEMA IF NOT EXISTS "${config.dbSchema}"`);
+      await client.query(`SET search_path TO "${config.dbSchema}", public, extensions`);
+      if (!silent) console.log(`[migrate] esquema: ${config.dbSchema}`);
+    }
     await client.query(`
       CREATE TABLE IF NOT EXISTS _migraciones (
         nombre      text PRIMARY KEY,
@@ -85,7 +90,8 @@ export async function resetDatabase(url = config.databaseUrl) {
   const client = new pg.Client({ connectionString: url, ssl: sslDe(url) });
   await client.connect();
   try {
-    await client.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    const e = config.dbSchema || 'public';
+    await client.query(`DROP SCHEMA IF EXISTS "${e}" CASCADE; CREATE SCHEMA "${e}";`);
   } finally {
     await client.end();
   }

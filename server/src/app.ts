@@ -32,6 +32,7 @@ import rutasRecursos from './routes/recursos.js';
 import rutasChat from './routes/chat.js';
 import rutasPipelines from './routes/pipelines.js';
 import rutasMcp from './routes/mcp.js';
+import rutasKunfupay from './routes/kunfupay.js';
 
 /**
  * Algunas URLs llevan un secreto (la URL del conector de Claude y las de
@@ -98,7 +99,7 @@ export async function construirApp(): Promise<FastifyInstance> {
   // (se autentica con el token secreto de la URL).
   app.addHook('onRequest', async (req) => {
     if (!req.url.startsWith('/api/')) return;
-    if (req.url.startsWith('/api/auth/login') || req.url.startsWith('/api/auth/auto') || req.url.startsWith('/api/auth/registro')) return;
+    if (req.url.startsWith('/api/auth/login') || req.url.startsWith('/api/auth/auto') || req.url.startsWith('/api/auth/registro') || req.url.startsWith('/api/auth/kunfupay')) return;
     req.sesion = await autenticar(req);
   });
 
@@ -155,6 +156,8 @@ export async function construirApp(): Promise<FastifyInstance> {
   // Conector MCP remoto: Claude se conecta pegando una URL (público, se
   // autentica con la clave de API que va en la URL o en una cabecera).
   await app.register(rutasMcp);
+  // Kunfupay: entrada con su sesión (embed_token) y sus webhooks firmados.
+  await app.register(rutasKunfupay);
   // Calendario propio: /api/calendarios (con sesión) y /agendar/* (público).
   await app.register(rutasCalendarios);
   // Rutas de mejoras de UX, una por zona de la app.

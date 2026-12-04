@@ -8,7 +8,9 @@ import { useFicha } from './componentes/useFicha';
 import BuscadorGlobal, { useAtajoBuscar } from './componentes/BuscadorGlobal';
 import FranjaPrueba from './componentes/DatosPrueba';
 import ErrorPantalla from './componentes/ErrorPantalla';
-import { SOLO_MANYCHAT } from './modo';
+import { SOLO_MANYCHAT, EN_KUNFUPAY } from './modo';
+import AccesoKunfupay from './kunfupay/Acceso';
+import MarcoKunfupay, { nombreEnKunfupay } from './kunfupay/MarcoKunfupay';
 import {
   ProveedorAvisos, Menu, ItemMenu, SeparadorMenu, Boton, Campo, Dialogo, Entrada, EsqueletoPantalla, useTema, type Tema,
 } from './ui';
@@ -285,7 +287,9 @@ function Marco({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const d = TODOS.find((x) => activo(x, ruta));
     const previo = noLeidos ? `(${noLeidos > 99 ? '99+' : noLeidos}) ` : '';
-    document.title = `${previo}${d ? `${d.etiqueta} · ` : ''}InfoCRM`;
+    document.title = EN_KUNFUPAY
+      ? `${previo}${d ? `${nombreEnKunfupay(d)} · ` : ''}CRM · Kunfupay`
+      : `${previo}${d ? `${d.etiqueta} · ` : ''}InfoCRM`;
   }, [ruta, noLeidos]);
 
   // Con la pantalla ya abierta, se bajan las demás sin apuro (navegar después es instantáneo).
@@ -298,6 +302,27 @@ function Marco({ children }: { children: React.ReactNode }) {
   const nombre = sesion?.usuario?.nombre ?? '';
   // Una pantalla que este rol no usa: a la primera que sí.
   if (prohibida) return <Navigate to={visibles[0].a} replace />;
+
+  // Dentro de Kunfupay: el menú y la cuenta los pone el panel; acá solo pestañas.
+  if (EN_KUNFUPAY) {
+    return (
+      <>
+        <MarcoKunfupay destinos={visibles} ruta={ruta} noLeidos={noLeidos} onBuscar={() => setBuscar(true)}>
+          {!enLinea && (
+            <div role="status" className="sticky top-0 z-30 px-4 py-1.5 text-center text-[12px] font-medium" style={{ background: 'var(--status-warning)', color: '#1a1a19' }}>
+              Sin conexión: lo que hagas puede no guardarse hasta que vuelva internet.
+            </div>
+          )}
+          <FranjaPrueba rol={sesion?.usuario?.rol} />
+          <ErrorPantalla key={ruta}>
+            <Suspense fallback={<div aria-busy="true" aria-label="Cargando"><EsqueletoPantalla /></div>}>{children}</Suspense>
+          </ErrorPantalla>
+        </MarcoKunfupay>
+        <BuscadorGlobal abierto={buscar} onCerrar={() => setBuscar(false)} />
+        {ficha.abierta && <Suspense fallback={null}><FichaLead key={ficha.abierta} leadId={ficha.abierta} alCerrar={ficha.cerrar} /></Suspense>}
+      </>
+    );
+  }
 
   return (
     <div className={`flex min-h-screen flex-col md:flex-row ${conBarra ? 'con-barra-inf' : ''}`}>
@@ -446,13 +471,15 @@ function Protegida({ children }: { children: React.ReactNode }) {
 
 // En el HTML standalone (abierto como archivo) las rutas van con #.
 const Enrutador = (import.meta as any).env?.VITE_STANDALONE ? HashRouter : BrowserRouter;
+// Si se sirve bajo un subcamino (ej. vite --base /crm/), las rutas cuelgan de ahí.
+const BASE: string | undefined = (import.meta as any).env?.VITE_STANDALONE ? undefined : ((import.meta as any).env?.BASE_URL ?? '/').replace(/\/$/, '') || undefined;
 
 export default function App() {
   return (
     <ProveedorAvisos>
-    <Enrutador>
+    <Enrutador basename={BASE}>
       <Routes>
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={EN_KUNFUPAY ? <AccesoKunfupay /> : <Login />} />
         {SOLO_MANYCHAT ? (
           <Route path="/" element={<Navigate to="/chat" replace />} />
         ) : (
