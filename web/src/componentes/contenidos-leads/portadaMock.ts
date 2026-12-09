@@ -89,12 +89,14 @@ function reel(titulo: string, h: number): string {
 function carrusel(titulo: string, h: number): string {
   const [c1, , res] = PALETAS[h % PALETAS.length];
   const fondo = ['#fff7ed', '#f0fdf4', '#eef2ff', '#fdf2f8', '#f8fafc'][(h >>> 2) % 5];
-  const num = (titulo.match(/\d+/)?.[0]) ?? String(3 + (h % 5));
-  const ls = lineas(gancho(titulo).replace(/^\d+\s*/, ''), 14, 4);
+  // Número grande solo si el gancho empieza con uno («7 hooks…»); si no, un emoji.
+  const g = gancho(titulo);
+  const num = g.match(/^\d+(?=\s)/)?.[0];
+  const ls = lineas(num ? g.slice(num.length).trim() : g, 14, 4);
   return `
     <rect width='360' height='640' fill='${fondo}'/>
     <rect x='0' y='0' width='360' height='14' fill='${c1}'/>
-    <text x='34' y='230' font-size='190' ${FUENTE} fill='${c1}'>${esc(num)}</text>
+    ${num ? `<text x='34' y='230' font-size='190' ${FUENTE} fill='${c1}'>${esc(num)}</text>` : `<text x='34' y='215' font-size='130'>${EMOJIS[(h >>> 6) % EMOJIS.length]}</text>`}
     <rect x='34' y='262' width='70' height='10' rx='5' fill='${res === '#1c1917' ? '#f59e0b' : res}' stroke='${c1}' stroke-width='2'/>
     ${ls.map((l, i) => `<text x='34' y='${330 + i * 44}' font-size='32' ${FUENTE} fill='#111827'>${esc(l)}</text>`).join('')}
     <text x='326' y='600' text-anchor='end' font-size='26' font-family='Arial, sans-serif' font-weight='700' fill='${c1}'>Deslizá →</text>
