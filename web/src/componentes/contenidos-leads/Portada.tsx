@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { EN_KUNFUPAY } from '../../modo';
+import { portadaMock } from './portadaMock';
 
 // Portada 9:16 de un reel, carrusel o historia. El creador reconoce sus
 // contenidos por la imagen, no por el título. Si no hay imagen (o falla),
@@ -25,18 +27,24 @@ function IconoTipo({ tipo, tam }: { tipo?: string | null; tam: number }) {
   return <svg {...comun}><rect x="4" y="3" width="16" height="18" rx="3" /><path d="m10 9 5 3-5 3z" fill="currentColor" /></svg>;
 }
 
-export default function Portada({ url, tipo, embudo, tam = 'sm', className = '' }: {
+export default function Portada({ url, tipo, embudo, tam = 'sm', className = '', titulo }: {
   url?: string | null; tipo?: string | null; embudo?: string | null; tam?: keyof typeof TAMANOS; className?: string;
+  /** Con título, dentro de Kunfupay se inventa una portada (mock-up) si no hay imagen. */
+  titulo?: string | null;
 }) {
   const [falla, setFalla] = useState(false);
-  const t = TAMANOS[tam];
+  const base = TAMANOS[tam];
+  // Dentro de Kunfupay (modo fácil) las portadas van más grandes: se reconocen de un vistazo.
+  const t = EN_KUNFUPAY ? { w: Math.round(base.w * 1.5), h: Math.round(base.h * 1.5), icono: base.icono } : base;
+  const mock = EN_KUNFUPAY && titulo ? portadaMock(titulo, tipo) : null;
+  const src = url && !falla ? url : mock;
   const color = COLOR_EMBUDO[embudo ?? ''] ?? 'var(--text-muted)';
   return (
     <span className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md ${className}`}
       style={{ width: t.w, height: t.h, background: `color-mix(in srgb, ${color} 14%, var(--surface-1))`, color, border: '1px solid var(--border-hairline)' }}
       aria-hidden>
-      {url && !falla
-        ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFalla(true)} className="h-full w-full object-cover" />
+      {src
+        ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFalla(true)} className="h-full w-full object-cover" />
         : <IconoTipo tipo={tipo} tam={t.icono} />}
     </span>
   );

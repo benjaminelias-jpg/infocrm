@@ -51,7 +51,7 @@ export default function PanelContenido({ fila, diasRol, onCerrar, onAngulo }: {
 
   const cabecera = (
     <div className="flex items-start gap-3 px-4 pb-3 pt-1.5 md:px-5 md:pt-4">
-      <Portada url={fila.thumbnail_url} tipo={fila.tipo} embudo={embudo} tam="md" />
+      <Portada url={fila.thumbnail_url} titulo={fila.titulo} tipo={fila.tipo} embudo={embudo} tam="md" />
       <div className="min-w-0 flex-1">
         <h2 className="line-clamp-2 text-[16px] font-semibold leading-snug tracking-tight">{fila.titulo}</h2>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-[var(--text-muted)]">

@@ -22,6 +22,18 @@ const CONTENIDOS = [
   { titulo: 'Masterclass de captación orgánica', tipo: 'reel', palabra: 'CLASE', angulo: 'producto', repro: 31000, calidad: 1.2, peso: 4 },
   { titulo: 'El error que te cuesta 10 ventas al mes', tipo: 'reel', palabra: 'ERROR', angulo: 'problema', repro: 12000, calidad: 0.8, peso: 3 },
   { titulo: 'Cómo armé mi oferta de 2.000€', tipo: 'carrusel', palabra: 'OFERTA', angulo: 'mentalidad', repro: 5000, calidad: 1.1, peso: 2 },
+  { titulo: 'Reel: de 0 a 10 clientes sin pagar anuncios', tipo: 'reel', palabra: 'CLIENTES', angulo: 'problema', repro: 64000, calidad: 0.8, peso: 5 },
+  { titulo: 'Carrusel: 7 hooks que copio de mis mejores reels', tipo: 'carrusel', palabra: 'HOOKS', angulo: 'solucion', repro: 11000, calidad: 1.0, peso: 3 },
+  { titulo: 'Story: encuesta, ¿qué te frena a vender?', tipo: 'historia', palabra: 'FRENO', angulo: 'problema', repro: 6000, calidad: 1.2, peso: 2 },
+  { titulo: 'El mensaje que mando cuando alguien dice «lo pienso»', tipo: 'reel', palabra: 'OBJECION', angulo: 'solucion', repro: 27000, calidad: 1.2, peso: 4 },
+  { titulo: 'Así responde mi bandeja mientras duermo', tipo: 'reel', palabra: 'AUTO', angulo: 'solucion', repro: 19000, calidad: 1.0, peso: 3 },
+  { titulo: 'Post: caso de Ana, 9 ventas en 30 días', tipo: 'post', palabra: 'CASO', angulo: 'producto', repro: 8000, calidad: 1.4, peso: 3 },
+  { titulo: 'Reel: dejá de regalar tu contenido', tipo: 'reel', palabra: 'VALOR', angulo: 'mentalidad', repro: 38000, calidad: 0.9, peso: 4 },
+  { titulo: 'Carrusel: mi semana de contenido en 1 hora', tipo: 'carrusel', palabra: 'PLAN', angulo: 'solucion', repro: 9500, calidad: 1.0, peso: 3 },
+  { titulo: 'Story: abrí 5 plazas para la mentoría', tipo: 'historia', palabra: 'PLAZA', angulo: 'producto', repro: 4000, calidad: 1.5, peso: 2 },
+  { titulo: 'Por qué 1.000 seguidores valen más que 100k', tipo: 'reel', palabra: 'NICHO', angulo: 'mentalidad', repro: 52000, calidad: 0.8, peso: 4 },
+  { titulo: 'Post: la pregunta que filtra curiosos de compradores', tipo: 'post', palabra: 'FILTRO', angulo: 'solucion', repro: 6500, calidad: 1.1, peso: 2 },
+  { titulo: 'Reel: lo que nadie te dice de vender por DM', tipo: 'reel', palabra: 'DM', angulo: 'problema', repro: 33000, calidad: 0.9, peso: 4 },
 ];
 const NOMBRES = ['Lucía', 'Mateo', 'Sofía', 'Diego', 'Valentina', 'Tomás', 'Camila', 'Joaquín', 'Martina', 'Benjamín', 'Julieta', 'Lucas', 'Emma', 'Nicolás', 'Olivia'];
 const APELL = ['García', 'Rodríguez', 'Pérez', 'Gómez', 'Fernández', 'López', 'Díaz', 'Torres', 'Ruiz', 'Flores'];
@@ -36,14 +48,21 @@ async function asegurarBase(cuentaId: string): Promise<string[]> {
   const ahora = Date.now();
   const vacias: string[] = [];
   for (const t of ['contenidos', 'personas_equipo', 'productos', 'gastos']) if (await cuenta(t, cuentaId) === 0) vacias.push(t);
-  if (await cuenta('contenidos', cuentaId) === 0) {
+  // Publicaciones de ejemplo: se completan las que falten (marcadas de prueba, se borran con
+  // «Borrar datos de prueba»), así una cuenta con 1 publicación real también tiene qué analizar.
+  {
+    const existentes = await query(`SELECT titulo FROM contenidos WHERE cuenta_id=$1`, [cuentaId]);
+    const ya = new Set(existentes.map((r: any) => r.titulo));
     for (const [i, c] of CONTENIDOS.entries()) {
-      const mediaId = `179${String(100000000000 + i * 7919).slice(0, 12)}`;
+      if (ya.has(c.titulo)) continue;
+      // Prefijo propio (1798…) para no chocar con ids de publicaciones reales o de otros datos de ejemplo.
+      const mediaId = `1798${String(10000000000 + i * 7919)}`;
       await pool.query(
         `INSERT INTO contenidos (cuenta_id, ig_media_id, tipo, titulo, caption, permalink, publicado_en,
            ig_reproducciones, ig_alcance, ig_likes, ig_comentarios, ig_guardados, ig_compartidos,
-           ig_metricas_en, angulo, etapa_embudo, inversion_ads)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now(),$14,$15,$16)`,
+           ig_metricas_en, angulo, etapa_embudo, inversion_ads, de_prueba)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now(),$14,$15,$16, true)
+         ON CONFLICT DO NOTHING`,
         [cuentaId, mediaId, c.tipo, c.titulo,
          `${c.titulo}\n\nComenta ${c.palabra} y te mando el recurso 👇`,
          `https://instagram.com/reel/C${sinAc(c.palabra)}${i}x/`, new Date(ahora - entre(5, 45) * DIA),

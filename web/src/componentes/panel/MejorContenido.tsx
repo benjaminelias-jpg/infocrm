@@ -1,3 +1,4 @@
+import { miniaturaDe } from '../contenidos-leads/portadaMock';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fmtDinero, fmtNum, fmtPct, fmtFecha, plural } from '../../api';
@@ -90,7 +91,7 @@ export function MejorContenido({ contenidos, texto, onAbrir, cargando }: {
       clave: 'contenido', titulo: 'Contenido', enMovil: 'titulo',
       render: (c) => (
         <span className="flex min-w-0 items-center gap-2.5">
-          {c.thumbnail_url && <img src={c.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-8 w-8 shrink-0 rounded-md object-cover" />}
+          {miniaturaDe(c) && <img src={miniaturaDe(c)!} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-8 w-8 shrink-0 rounded-md object-cover" />}
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
               {movil ? (

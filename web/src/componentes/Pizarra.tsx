@@ -1,3 +1,4 @@
+import { miniaturaDe } from './contenidos-leads/portadaMock';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, Panel,
@@ -1259,8 +1260,8 @@ function SelectorPublicacion({ valor, inicial, onElegir }: { valor: string; inic
         className="ui-foco overflow-hidden rounded-lg border text-left"
         style={{ borderColor: on ? 'var(--series-1)' : 'var(--border-hairline)', boxShadow: on ? '0 0 0 2px var(--series-1)' : undefined, background: 'var(--surface-1)' }}>
         <div className="relative aspect-square w-full bg-[var(--surface-2,#eee)]">
-          {c.thumbnail_url
-            ? <img src={c.thumbnail_url} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+          {miniaturaDe(c)
+            ? <img src={miniaturaDe(c)!} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
             : <div className="grid h-full place-items-center text-[20px]">{c.tipo === 'reel' ? '🎬' : '🖼️'}</div>}
           {on && <span className="absolute right-1 top-1 rounded bg-[var(--series-1)] px-1 text-[10px] font-semibold text-white">✓</span>}
           {c.tipo === 'reel' && <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white">Reel</span>}

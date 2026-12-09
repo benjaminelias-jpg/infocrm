@@ -283,7 +283,7 @@ export default function Contenidos() {
                 {destacados.map((d) => (
                   <button key={d.titulo} type="button" onClick={() => abrir(d.f.id)}
                     className="tarjeta ui-foco flex h-full w-full items-start gap-3 p-3 text-left transition-shadow hover:shadow-md">
-                    <Portada url={d.f.thumbnail_url} tipo={d.f.tipo} embudo={d.f.angulo ? ANGULO[d.f.angulo]?.embudo : null} tam="sm" />
+                    <Portada url={d.f.thumbnail_url} titulo={d.f.titulo} tipo={d.f.tipo} embudo={d.f.angulo ? ANGULO[d.f.angulo]?.embudo : null} tam="sm" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-[11px] font-semibold uppercase tracking-wide" style={{ color: d.tono }}>{d.titulo}</span>
                       <span className="mt-0.5 block truncate text-[13px] font-medium">{d.f.titulo}</span>
@@ -420,7 +420,7 @@ function FilaContenido({ f, maxIngresos, onAbrir, onAngulo }: { f: any; maxIngre
         <div className="flex items-center gap-3">
           {sin
             ? <span className="flex h-[52px] w-9 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)]" style={{ background: 'var(--page-plane)' }} aria-hidden>?</span>
-            : <Portada url={f.thumbnail_url} tipo={f.tipo} embudo={f.angulo ? ANGULO[f.angulo]?.embudo : null} tam="sm" />}
+            : <Portada url={f.thumbnail_url} titulo={f.titulo} tipo={f.tipo} embudo={f.angulo ? ANGULO[f.angulo]?.embudo : null} tam="sm" />}
           <div className="min-w-0 flex-1">
             <button type="button" onClick={(e) => { e.stopPropagation(); onAbrir(); }}
               className="ui-foco block w-full min-w-0 truncate rounded text-left font-medium hover:underline">
@@ -459,7 +459,7 @@ function TarjetaContenido({ f, onAbrir, onAngulo }: { f: any; onAbrir: () => voi
       className="tarjeta ui-foco flex cursor-pointer gap-3 p-3 active:bg-[var(--page-plane)]">
       {sin
         ? <span className="flex h-[72px] w-11 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)]" style={{ background: 'var(--page-plane)' }} aria-hidden>?</span>
-        : <Portada url={f.thumbnail_url} tipo={f.tipo} embudo={f.angulo ? ANGULO[f.angulo]?.embudo : null} tam="md" />}
+        : <Portada url={f.thumbnail_url} titulo={f.titulo} tipo={f.tipo} embudo={f.angulo ? ANGULO[f.angulo]?.embudo : null} tam="md" />}
       <div className="min-w-0 flex-1">
         <div className="line-clamp-2 text-[14px] font-medium leading-snug">{sin ? 'Sin reel de origen' : f.titulo}</div>
         <div className="mt-1 flex items-baseline justify-between gap-2">

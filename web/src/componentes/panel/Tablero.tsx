@@ -1,3 +1,4 @@
+import { miniaturaDe } from '../contenidos-leads/portadaMock';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fmtDinero, fmtNum, fmtPct, plural } from '../../api';
@@ -381,8 +382,8 @@ export function TablaContenidos({ datos, onAbrir, onVerTodos }: { datos: DatosPa
                   <tr key={c.id} onClick={() => onAbrir(c)} className="cursor-pointer border-b border-[var(--border-hairline)] last:border-0 hover:bg-[var(--surface-2)]/50">
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-3">
-                        {c.thumbnail_url
-                          ? <img src={c.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-11 w-11 shrink-0 rounded-[10px] object-cover" />
+                        {miniaturaDe(c)
+                          ? <img src={miniaturaDe(c)!} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-11 w-11 shrink-0 rounded-[10px] object-cover" />
                           : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-[var(--surface-2)] text-[11px] font-semibold uppercase text-[var(--text-secondary)]">{c.tipo === 'reel' ? 'Reel' : c.tipo?.slice(0, 4)}</span>}
                         <div className="min-w-0">
                           <div className="max-w-[340px] truncate font-medium">{titulo}</div>
