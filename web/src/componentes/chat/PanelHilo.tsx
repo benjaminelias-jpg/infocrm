@@ -225,7 +225,7 @@ export function PanelHilo({
 
   // ---------------- Mandar ----------------
 
-  // Al escribirle a mano: los automensajes automáticos se cortan (lo hace el
+  // Al escribirle a mano: las automatizaciones automáticos se cortan (lo hace el
   // servidor); los que pusiste vos desde el chat siguen «por si no contesta».
   const avisadoManual = useRef<string | null>(null);
   const avisarAutomensaje = useCallback(() => {
@@ -407,7 +407,7 @@ export function PanelHilo({
         <>
           <SeparadorMenu />
           <ItemMenu icono={<IconoChat nombre="probar" tam={16} />} onClick={() => setProbar(true)}
-            descripcion="Simula que este lead te escribe">Probar automensajes…</ItemMenu>
+            descripcion="Simula que este lead te escribe">Probar automatizaciones…</ItemMenu>
         </>
       )}
     </Menu>
@@ -422,7 +422,7 @@ export function PanelHilo({
   const pausadoHasta: string | null = (hilo as any)?.automensajes_pausados_hasta ?? null;
   const avisoPausa = pausadoHasta ? (
     <p className="mb-1.5 flex items-center gap-2 rounded-md px-3 py-1.5 text-[12px] text-[var(--text-secondary)]" style={{ background: 'var(--gridline)' }}>
-      <span className="min-w-0 flex-1">🤖 Automensajes en pausa con {primerNombre(lead)} hasta las {new Date(pausadoHasta).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}: le estás respondiendo vos.</span>
+      <span className="min-w-0 flex-1">🤖 Automatizaciones en pausa con {primerNombre(lead)} hasta las {new Date(pausadoHasta).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}: le estás respondiendo vos.</span>
       <button type="button" className="ui-foco shrink-0 font-medium underline" onClick={async () => {
         try { await api(`/ux/chat/${leadId}/reanudar-automensajes`, { method: 'POST' }); recargar(true); } catch { /* */ }
       }}>Reanudar</button>
@@ -430,7 +430,7 @@ export function PanelHilo({
   ) : null;
   const avisoHumano = humana ? (
     <p className="mb-1.5 rounded-md px-3 py-1.5 text-[12px] text-[var(--text-secondary)]" style={{ background: 'var(--gridline)' }}>
-      Pasaron más de 24 h: como persona del equipo podés responderle igual (hasta 7 días desde su último mensaje). Los automensajes no.
+      Pasaron más de 24 h: como persona del equipo podés responderle igual (hasta 7 días desde su último mensaje). Las automatizaciones no.
     </p>
   ) : null;
   const avisoCaja = cerrada && ventana ? (

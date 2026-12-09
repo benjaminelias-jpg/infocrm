@@ -5,7 +5,7 @@ import { copiar, etiquetaDia, fechaCompleta, horaCorta, mismoDia, NO_SALIO } fro
 import type { Mensaje, MensajeLocal } from './tipos';
 
 // Mensajes del hilo: separadores de día (Hoy, Ayer, lun 16 nov), burbujas
-// agrupadas por autor con la hora sola, automensajes distinguibles, lo que no
+// agrupadas por autor con la hora sola, automatizaciones distinguibles, lo que no
 // le llegó al lead marcado en rojo (con Copiar para pegarlo en Instagram) y
 // los mensajes propios que todavía están saliendo (con Deshacer o Reintentar).
 
@@ -98,7 +98,7 @@ export function ListaMensajes({ mensajes }: { mensajes: Mensaje[] }) {
             <div className={`flex flex-col ${sale ? 'items-end' : 'items-start'} ${inicio ? 'mt-2' : 'mt-0.5'}`}>
               {inicio && estilo === 'auto' && (
                 <span className="mb-0.5 px-1 text-[11px] font-medium" style={{ color: 'var(--series-1)' }}>
-                  🤖 {m.flujo ? <>Automensaje «{m.flujo}»</> : 'Automático'}
+                  🤖 {m.flujo ? <>Automatización «{m.flujo}»</> : 'Automático'}
                 </span>
               )}
               {inicio && sale && m.autor_tipo === 'equipo' && estilo !== 'auto' && (

@@ -1,6 +1,6 @@
-// Modelo de la pizarra de automensajes (sin la librería del lienzo): tipos,
+// Modelo de la pizarra de automatizaciones (sin la librería del lienzo): tipos,
 // pasos disponibles, disparadores y funciones puras. Así la LISTA de
-// automensajes no descarga React Flow; el lienzo se baja al abrir uno.
+// automatizaciones no descarga React Flow; el lienzo se baja al abrir uno.
 
 export type Paso = { id: string; tipo: string; x?: number; y?: number; siguiente?: string | null; [k: string]: any };
 export interface Ctx { generarAgenda?: (nodoId: string) => void; recursos: any[]; etapas: any[]; etiquetas: string[]; contenidos: any[]; campos?: string[]; recargarRecursos?: () => Promise<any[]> }
@@ -38,8 +38,8 @@ export const DISPAROS: Array<{ v: string; t: string; icono: string; palabra: boo
   { v: 'mencion', t: 'Te menciona en su historia', icono: '@', palabra: false, ph: '', ayuda: 'Cada vez que alguien te etiqueta en una historia.' },
   { v: 'reaccion', t: 'Reacciona a un mensaje', icono: '❤️', palabra: false, ph: '', ayuda: 'Cuando reacciona con un emoji a un mensaje tuyo.' },
   { v: 'boton', t: 'Toca un botón', icono: '👉', palabra: true, ph: 'texto o código del botón', ayuda: 'Botones de Instagram (menú, rompehielos).' },
-  { v: 'anuncio', t: 'Entra por un link de DM o un anuncio', icono: '🔗', palabra: true, ph: 'ej. GUIA (el ref del link)', ayuda: 'Tu link: ig.me/m/TU_USUARIO?ref=GUIA — ponelo en la bio, historias o anuncios. Cada ref dispara su automensaje.' },
-  { v: 'por_defecto', t: 'Respuesta por defecto', icono: '💤', palabra: false, ph: '', ayuda: 'Cuando escribe algo que no coincide con ningún otro automensaje (máx. 1 vez cada 24 h por persona).' },
+  { v: 'anuncio', t: 'Entra por un link de DM o un anuncio', icono: '🔗', palabra: true, ph: 'ej. GUIA (el ref del link)', ayuda: 'Tu link: ig.me/m/TU_USUARIO?ref=GUIA — ponelo en la bio, historias o anuncios. Cada ref dispara su automatización.' },
+  { v: 'por_defecto', t: 'Respuesta por defecto', icono: '💤', palabra: false, ph: '', ayuda: 'Cuando escribe algo que no coincide con ningún otra automatización (máx. 1 vez cada 24 h por persona).' },
   { v: 'manual', t: 'Lo pongo yo desde el chat', icono: '⚡', palabra: false, ph: '', ayuda: 'No arranca solo: lo ponés vos desde la conversación (botón «Automatización»). Ideal para un seguimiento por si no contesta: sigue aunque le escribas vos, y si te contesta se corta solo.' },
 ];
 
@@ -231,7 +231,7 @@ export const CONTADORES: Array<{ v: string; t: string }> = [
   { v: 'recursos', t: 'Recursos que recibió' },
   { v: 'reels', t: 'Publicaciones distintas que comentó' },
   { v: 'comentarios', t: 'Comentarios que hizo' },
-  { v: 'automensajes', t: 'Automensajes distintos que recorrió' },
+  { v: 'automensajes', t: 'Automatizaciones distintas que recorrió' },
   { v: 'mensajes', t: 'Mensajes que te escribió' },
   { v: 'calendarios', t: 'Veces que le mandaste el calendario' },
   { v: 'reuniones', t: 'Reuniones que agendó' },

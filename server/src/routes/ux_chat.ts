@@ -352,7 +352,7 @@ export default async function rutasUx_chat(app: FastifyInstance) {
 
   app.post('/:leadId/automatizacion', async (req, reply) => {
     const leadId = leadIdDe(req);
-    const d = z.object({ flujo_id: z.string().uuid('Elegí un automensaje') }).parse(req.body);
+    const d = z.object({ flujo_id: z.string().uuid('Elegí una automatización') }).parse(req.body);
     try {
       const r = await ponerEnFlujo(req.sesion.cuentaId, leadId, d.flujo_id, usuarioDe(req));
       return reply.code(201).send({ ...r, esperas: await esperasDeLead(req.sesion.cuentaId, leadId) });

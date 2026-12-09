@@ -36,7 +36,7 @@ export const GRUPOS_ACCION: Array<{ grupo: string; acciones: Array<{ tipo: strin
     acciones: [
       { tipo: 'dm', icono: '💬', etiqueta: 'Mandarle un DM', ayuda: 'Llega si te escribió en las últimas 24 h' },
       { tipo: 'recurso', icono: '🎙️', etiqueta: 'Mandarle un audio o archivo' },
-      { tipo: 'flujo', icono: '⚡', etiqueta: 'Arrancar un automensaje' },
+      { tipo: 'flujo', icono: '⚡', etiqueta: 'Arrancar una automatización' },
     ],
   },
   {
@@ -65,7 +65,7 @@ export function faltaEnAccion(a: any): string | null {
     case 'nota': return String(a.texto ?? '').trim() ? null : 'Escribí la nota';
     case 'etiquetar': case 'quitar_etiqueta': return String(a.etiqueta ?? '').trim() ? null : 'Escribí la etiqueta';
     case 'recurso': return a.recurso_id ? null : 'Elegí el audio o archivo';
-    case 'flujo': return a.flujo_id ? null : 'Elegí el automensaje';
+    case 'flujo': return a.flujo_id ? null : 'Elegí la automatización';
     case 'email':
       if (!a.suscripcion_id && !urlValida(a.url)) return 'Elegí a qué app avisamos';
       return String(a.secuencia ?? '').trim() ? null : 'Escribí el nombre de la secuencia';

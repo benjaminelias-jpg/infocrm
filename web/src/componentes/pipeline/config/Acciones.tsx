@@ -98,10 +98,10 @@ export default function EditorAcciones({ etapa, recursos, flujos, conexiones, on
       }
       case 'flujo':
         return (
-          <Campo error={falta ?? undefined} ayuda={flujos.length ? undefined : 'Todavía no tenés automensajes: crealos en Automensajes.'}>
-            <Seleccion value={a.flujo_id ?? ''} onChange={(e) => { set(a._k, 'flujo_id', e.target.value); tocar(a._k); }} aria-label="Automensaje"
+          <Campo error={falta ?? undefined} ayuda={flujos.length ? undefined : 'Todavía no tenés automatizaciones: creala en Automatizaciones.'}>
+            <Seleccion value={a.flujo_id ?? ''} onChange={(e) => { set(a._k, 'flujo_id', e.target.value); tocar(a._k); }} aria-label="Automatización"
               aria-invalid={!!falta || undefined}>
-              <option value="">Elegí el automensaje…</option>
+              <option value="">Elegí la automatización…</option>
               {flujos.map((f) => <option key={f.id} value={f.id}>{f.nombre}{f.activo ? '' : ' (en pausa)'}</option>)}
             </Seleccion>
           </Campo>

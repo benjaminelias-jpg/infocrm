@@ -17,9 +17,9 @@ export function PrimerosPasos({ estado, onObjetivo }: { estado: EstadoCuenta; on
       boton: 'Conectar Instagram', ir: () => navegar('/conexiones?abrir=instagram'),
     },
     {
-      titulo: 'Creá tu primer automensaje', hecho: estado.automensajes > 0,
+      titulo: 'Creá tu primera automatización', hecho: estado.automensajes > 0,
       texto: 'Cuando alguien comenta una palabra en tu reel, le llega tu recurso por DM.',
-      boton: 'Crear automensaje', ir: () => navegar('/flujos'),
+      boton: 'Crear automatización', ir: () => navegar('/flujos'),
     },
     {
       titulo: 'Cargá tu curso con su link de pago', hecho: estado.cursos_con_link > 0,

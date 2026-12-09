@@ -1,3 +1,4 @@
+import { EN_KUNFUPAY } from '../modo';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, fmtDinero, fmtNum, fmtPct, hace, plural } from '../api';
@@ -191,7 +192,7 @@ export default function Contenidos() {
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-[18px] font-semibold tracking-tight sm:text-[20px]">Contenidos</h1>
+            <h1 className="text-[18px] font-semibold tracking-tight sm:text-[20px]">{EN_KUNFUPAY ? 'Analítica' : 'Contenidos'}</h1>
             <button type="button" onClick={() => setNuevo(true)} aria-label="Agregar un contenido" title="Agregar un contenido"
               className="ui-foco flex h-8 w-8 items-center justify-center rounded-lg text-white shadow-sm hover:brightness-110"
               style={{ background: 'var(--series-1)' }}>

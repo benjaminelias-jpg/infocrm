@@ -19,7 +19,7 @@ const FILTROS: Array<{ id: FiltroChat; texto: string; siempre?: boolean }> = [
   { id: 'mios', texto: 'Míos', siempre: true },
   { id: 'todos', texto: 'Todas', siempre: true },
   { id: 'se_cierra', texto: '⏳ Se cierra pronto' },
-  { id: 'automensaje', texto: 'En automensaje' },
+  { id: 'automensaje', texto: 'En automatización' },
   { id: 'archivados', texto: 'Archivadas' },
 ];
 
@@ -29,7 +29,7 @@ const VACIOS: Record<FiltroChat, { icono: string; titulo: string; texto: string 
   mios: { icono: '👤', titulo: 'Todavía no tenés conversaciones asignadas', texto: 'Asignate un lead desde su chat (👤) o deslizando la fila.' },
   todos: { icono: '💬', titulo: 'Todavía no hay conversaciones', texto: 'Cuando un lead te escriba o comente, aparece acá.' },
   se_cierra: { icono: '⏳', titulo: 'Ninguna ventana se cierra pronto', texto: 'Acá ves a quién le quedan menos de 4 h para que le puedas responder por Instagram.' },
-  automensaje: { icono: '🤖', titulo: 'Nadie está en un automensaje ahora', texto: 'Acá ves a quién le está esperando la respuesta un automensaje.' },
+  automensaje: { icono: '🤖', titulo: 'Nadie está en una automatización ahora', texto: 'Acá ves a quién le está esperando la respuesta una automatización.' },
   sin_conversacion: { icono: '💬', titulo: 'Todos tus leads ya tienen conversación', texto: '' },
   archivados: { icono: '🗂️', titulo: 'No hay conversaciones archivadas', texto: 'Archivá una conversación deslizándola (o desde su menú ⋯). Vuelve sola si el lead te escribe.' },
 };

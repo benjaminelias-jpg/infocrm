@@ -105,7 +105,7 @@ export const FilaConversacion = memo(function FilaConversacion({
                 </span>
               )}
               {c.flujo_esperando && !urgente && (
-                <span className="shrink-0" style={{ color: 'var(--text-secondary)' }} title="Un automensaje espera su respuesta" aria-label="En automensaje" role="img">
+                <span className="shrink-0" style={{ color: 'var(--text-secondary)' }} title="Una automatización espera su respuesta" aria-label="En automatización" role="img">
                   <IconoChat nombre="pausa" tam={12} />
                 </span>
               )}

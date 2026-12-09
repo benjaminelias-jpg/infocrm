@@ -301,7 +301,7 @@ export function AvisosMeta({ ig }: { ig: any }) {
           ) },
         <>Suscribite a <B>comments</B>, <B>messages</B>, <B>messaging_postbacks</B>, <B>message_reactions</B>, <B>messaging_referral</B> y <B>mentions</B>.</>,
       ]} />
-      <p className="text-[12px] text-[var(--text-muted)]">Este paso se tilda solo cuando llega el primer aviso de Meta. Mientras Meta no apruebe tu app, podés probar los automensajes con «Probar» en el Chat.</p>
+      <p className="text-[12px] text-[var(--text-muted)]">Este paso se tilda solo cuando llega el primer aviso de Meta. Mientras Meta no apruebe tu app, podés probar las automatizaciones con «Probar» en el Chat.</p>
     </div>
   );
 }

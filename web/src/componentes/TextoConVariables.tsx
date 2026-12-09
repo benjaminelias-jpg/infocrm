@@ -3,7 +3,7 @@ import { AreaTexto, Entrada } from '../ui';
 
 // Texto de un mensaje con atajos "+ Nombre" / "+ @usuario" que se insertan
 // donde está el cursor, contador de caracteres y vista previa de cómo le
-// llega al lead. Lo usan la pizarra de automensajes y las acciones de etapa.
+// llega al lead. Lo usan la pizarra de automatizaciones y las acciones de etapa.
 
 /** {{nombre}} → [Nombre] para leerlo como persona. */
 export function conVariables(t: string) {

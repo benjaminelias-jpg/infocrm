@@ -1,3 +1,4 @@
+import { EN_KUNFUPAY } from '../modo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, fmtDinero, fmtNum, hace, plural } from '../api';
@@ -202,7 +203,7 @@ export default function Leads() {
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-[18px] font-semibold tracking-tight sm:text-[20px]">Leads</h1>
+            <h1 className="text-[18px] font-semibold tracking-tight sm:text-[20px]">{EN_KUNFUPAY ? 'Contactos' : 'Leads'}</h1>
             <button type="button" onClick={() => setNuevo('')} aria-label="Nuevo lead" title="Nuevo lead"
               className="ui-foco flex h-8 w-8 items-center justify-center rounded-lg text-white shadow-sm hover:brightness-110"
               style={{ background: 'var(--series-1)' }}>

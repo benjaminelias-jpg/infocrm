@@ -84,7 +84,7 @@ export function metodoAtribucion(metodo?: string | null, palabra?: string | null
   switch (metodo) {
     case 'ig_media_id': return 'comentó en ese reel';
     case 'palabra_clave': return palabra ? `comentó la palabra «${palabra}»` : 'comentó una palabra clave';
-    case 'automatizacion': return 'llegó por el automensaje';
+    case 'automatizacion': return 'llegó por la automatización';
     case 'campania': return 'llegó por un anuncio';
     case 'manual': return 'lo asignaste a mano';
     default: return '';

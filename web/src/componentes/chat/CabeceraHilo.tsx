@@ -15,7 +15,7 @@ import type { Espera, Etapa, Hilo, LeadHilo, Pipeline } from './tipos';
 
 // Cabecera de la conversación: volver (celular), quién es (toca → ficha),
 // anterior/siguiente, y debajo los chips para hacer las cosas sin salir del
-// chat: etapa, quién lo atiende, la ventana de 24 h y el automensaje en pausa.
+// chat: etapa, quién lo atiende, la ventana de 24 h y la automatización en pausa.
 
 const CHIP = 'ui-foco inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-hairline)] px-2.5 text-[12px] hover:bg-[var(--surface-1)]';
 
@@ -146,17 +146,17 @@ export function InsigniaVentana({ ventana }: { ventana: Hilo['ventana'] }) {
 }
 
 // ---------------------------------------------------------------------
-// Automensaje en pausa
+// Automatización en pausa
 // ---------------------------------------------------------------------
 
 export function InsigniaAutomensaje({ esperas, onCortar }: { esperas: Espera[]; onCortar: () => Promise<void> | void }) {
   if (!esperas.length) return null;
   return (
-    <Menu titulo="Automensaje en pausa" ancho={290}
+    <Menu titulo="Automatización en pausa" ancho={290}
       disparador={({ alternar, abierto }) => (
         <button type="button" onClick={alternar} aria-expanded={abierto} className="ui-foco shrink-0 rounded-full"
-          aria-label="Automensaje en pausa: ver o cortar">
-          <Insignia tono="violeta" className="!h-8 !px-2.5 !text-[12px]"><IconoChat nombre="pausa" tam={12} /> Automensaje</Insignia>
+          aria-label="Automatización en pausa: ver o cortar">
+          <Insignia tono="violeta" className="!h-8 !px-2.5 !text-[12px]"><IconoChat nombre="pausa" tam={12} /> Automatización</Insignia>
         </button>
       )}>
       <div className="space-y-1 px-2.5 pb-2 pt-1 text-[13px]">

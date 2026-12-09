@@ -7,7 +7,10 @@ import PanelReplica from './PanelReplica';
 type Destino = { a: string; etiqueta: string; icono: string };
 
 // Nombres como en Auto DM (Resumen · Bandeja · Automatizaciones · Ajustes).
-const NOMBRE: Record<string, string> = { '/': 'Resumen', '/chat': 'Bandeja', '/flujos': 'Automatizaciones', '/conexiones': 'Ajustes' };
+const NOMBRE: Record<string, string> = {
+  '/': 'Resumen', '/chat': 'Bandeja', '/leads': 'Contactos', '/contenidos': 'Analítica', '/flujos': 'Automatizaciones', '/conexiones': 'Ajustes',
+};
+const ICONO: Record<string, string> = { '/contenidos': 'analitica' };
 export const nombreEnKunfupay = (d: Destino) => NOMBRE[d.a] ?? d.etiqueta;
 
 const activo = (d: Destino, ruta: string) => (d.a === '/' ? ruta === '/' : ruta === d.a || ruta.startsWith(`${d.a}/`));
@@ -44,7 +47,7 @@ export default function MarcoKunfupay({ destinos, ruta, noLeidos, onBuscar, chil
                       ? 'border-[var(--accion)] font-semibold text-[var(--kfp-activo)]'
                       : 'border-transparent text-[var(--text-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--text-primary)]'}`}>
                     <span className="relative">
-                      <Icono nombre={d.icono} tam={18} />
+                      <Icono nombre={ICONO[d.a] ?? d.icono} tam={18} />
                       {d.a === '/chat' && noLeidos > 0 && (
                         <span className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
                           style={{ background: 'var(--status-critical)' }} aria-label={`${noLeidos} sin leer`}>{noLeidos > 99 ? '99+' : noLeidos}</span>

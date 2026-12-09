@@ -11,6 +11,7 @@ import ErrorPantalla from './componentes/ErrorPantalla';
 import { SOLO_MANYCHAT, EN_KUNFUPAY } from './modo';
 import AccesoKunfupay from './kunfupay/Acceso';
 import MarcoKunfupay, { nombreEnKunfupay } from './kunfupay/MarcoKunfupay';
+import Proximamente from './kunfupay/Proximamente';
 import {
   ProveedorAvisos, Menu, ItemMenu, SeparadorMenu, Boton, Campo, Dialogo, Entrada, EsqueletoPantalla, useTema, type Tema,
 } from './ui';
@@ -45,14 +46,14 @@ const FichaLead = pantalla(() => import('./componentes/FichaLead'));
 const PANTALLAS = SOLO_MANYCHAT ? [Chat, Flujos, FichaLead, Conexiones] : [Panel, Chat, Pipeline, Leads, FichaLead, Contenidos, Flujos, Finanzas, Conexiones];
 
 // Ocho destinos, nada más. Recursos vive dentro del Chat, las reglas dentro
-// del Pipeline y las palabras de ManyChat dentro de Automensajes.
+// del Pipeline y las palabras de ManyChat dentro de Automatizaciones.
 type Destino = { a: string; etiqueta: string; icono: string };
 const PANEL: Destino = { a: '/', etiqueta: 'Panel', icono: 'panel' };
 const CHAT: Destino = { a: '/chat', etiqueta: 'Chat', icono: 'bandeja' };
 const PIPELINE: Destino = { a: '/pipeline', etiqueta: 'Pipeline', icono: 'pipeline' };
 const LEADS: Destino = { a: '/leads', etiqueta: 'Leads', icono: 'leads' };
 const CONTENIDOS: Destino = { a: '/contenidos', etiqueta: 'Contenidos', icono: 'contenidos' };
-const AUTOMENSAJES: Destino = { a: '/flujos', etiqueta: 'Automensajes', icono: 'flujos' };
+const AUTOMENSAJES: Destino = { a: '/flujos', etiqueta: 'Automatizaciones', icono: 'flujos' };
 const FINANZAS: Destino = { a: '/finanzas', etiqueta: 'Finanzas', icono: 'finanzas' };
 const CONFIG: Destino = { a: '/conexiones', etiqueta: 'Configuración', icono: 'reglas' };
 
@@ -78,7 +79,7 @@ function permitidos(rol?: string): Destino[] {
   const lista = rol === 'setter' ? [CHAT, PIPELINE, LEADS, CONTENIDOS]
     : rol === 'closer' ? [PIPELINE, CHAT, LEADS]
     : TODOS;
-  // Versión solo automensajes: el equipo de ventas ve el Chat (y el dueño, todo lo de esta versión).
+  // Versión solo automatizaciones: el equipo de ventas ve el Chat (y el dueño, todo lo de esta versión).
   return SOLO_MANYCHAT ? lista.filter((d) => TODOS.includes(d)) : lista;
 }
 
@@ -157,7 +158,7 @@ function Login() {
         <div>
           <span className="flex h-11 w-11 items-center justify-center rounded-md text-[15px] font-bold tracking-tight" style={{ background: 'var(--text-primary)', color: 'var(--page-plane)' }} aria-hidden>iC</span>
           <h1 className="mt-4 text-[24px] font-bold leading-tight tracking-tight">Entrá a InfoCRM</h1>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">{SOLO_MANYCHAT ? 'Tu chat de Instagram y tus automensajes en un lugar.' : 'Tus leads de Instagram, tu pipeline y tus ventas en un lugar.'}</p>
+          <p className="mt-1 text-[13px] text-[var(--text-muted)]">{SOLO_MANYCHAT ? 'Tu chat de Instagram y tus automatizaciones en un lugar.' : 'Tus leads de Instagram, tu pipeline y tus ventas en un lugar.'}</p>
         </div>
         {motivo === 'sesion' && (
           <p className="rounded-lg px-3 py-2 text-[12px]" style={{ background: 'var(--page-plane)', border: '1px solid var(--border-hairline)' }}>
@@ -264,7 +265,8 @@ function Marco({ children }: { children: React.ReactNode }) {
   // Embebida dentro de otra app (ej. Kunfupay): el menú arranca achicado a íconos.
   const [compacto, setCompacto] = useState(() => { try { if (window.self !== window.top) return true; return localStorage.getItem('infocrm_menu_compacto') === '1'; } catch { return true; } });
   const alternarCompacto = () => setCompacto((v) => { try { localStorage.setItem('infocrm_menu_compacto', v ? '0' : '1'); } catch { /* sin almacenamiento */ } return !v; });
-  const visibles = permitidos(sesion?.usuario?.rol);
+  // Dentro de Kunfupay, Resumen y Finanzas no van como pestaña (Finanzas (está en Ajustes, como «Próximamente»).
+  const visibles = permitidos(sesion?.usuario?.rol).filter((d) => !(EN_KUNFUPAY && (d === FINANZAS || d === PANEL)));
   const grupos = GRUPOS.map((g) => ({ ...g, items: g.items.filter((d) => visibles.includes(d)) })).filter((g) => g.items.length);
   const BARRA = visibles.slice(0, 4);
   const EN_MAS = visibles.slice(4);
@@ -486,11 +488,13 @@ export default function App() {
           <Route path="/" element={<Navigate to="/chat" replace />} />
         ) : (
           <>
-            <Route path="/" element={<Protegida><Panel /></Protegida>} />
+            <Route path="/" element={EN_KUNFUPAY ? <Navigate to="/chat" replace /> : <Protegida><Panel /></Protegida>} />
             <Route path="/contenidos" element={<Protegida><Contenidos /></Protegida>} />
-            <Route path="/pipeline" element={<Protegida><Pipeline /></Protegida>} />
+            <Route path="/pipeline" element={EN_KUNFUPAY
+              ? <Protegida><Proximamente titulo="Pipeline" icono="pipeline" texto="Muy pronto vas a ver a cada contacto avanzar por etapas, desde el primer mensaje hasta la venta." /></Protegida>
+              : <Protegida><Pipeline /></Protegida>} />
             <Route path="/leads" element={<Protegida><Leads /></Protegida>} />
-            <Route path="/finanzas" element={<Protegida><Finanzas /></Protegida>} />
+            <Route path="/finanzas" element={EN_KUNFUPAY ? <Navigate to="/conexiones?tab=finanzas" replace /> : <Protegida><Finanzas /></Protegida>} />
             <Route path="/reglas" element={<Navigate to="/pipeline?config=reglas" replace />} />
           </>
         )}

@@ -4,7 +4,7 @@ import { Boton, Dialogo, Entrada, useAviso } from '../ui';
 
 // «Menú del chat» de Instagram: preguntas frecuentes que ve quien te escribe
 // por primera vez (hasta 4) y accesos fijos del chat (hasta 5). Cada botón
-// dispara el automensaje «Toca un botón» con esa palabra, o abre un link.
+// dispara la automatización «Toca un botón» con esa palabra, o abre un link.
 
 type Pregunta = { pregunta: string; palabra: string };
 type Item = { titulo: string; palabra?: string; url?: string };
@@ -31,7 +31,7 @@ export default function MenuChat({ abierto, onCerrar, palabras }: { abierto: boo
 
   return (
     <Dialogo abierto={abierto} onCerrar={onCerrar} titulo="Menú del chat de Instagram" ancho={560}
-      descripcion="Botones que ve la gente en tu chat. Cada uno dispara el automensaje «Toca un botón» con esa palabra."
+      descripcion="Botones que ve la gente en tu chat. Cada uno dispara la automatización «Toca un botón» con esa palabra."
       pie={<><Boton variante="fantasma" onClick={onCerrar}>Cancelar</Boton><Boton variante="primario" onClick={guardar} cargando={ocupado}>Guardar y subir a Instagram</Boton></>}>
       <datalist id="palabras-boton">{palabras.map((p) => <option key={p} value={p} />)}</datalist>
       <section className="space-y-2">
@@ -50,7 +50,7 @@ export default function MenuChat({ abierto, onCerrar, palabras }: { abierto: boo
       </section>
       <section className="mt-5 space-y-2">
         <div className="text-[13px] font-semibold">Menú fijo del chat <span className="font-normal text-[var(--text-muted)]">(hasta 5)</span></div>
-        <p className="text-[12px] text-[var(--text-muted)]">Siempre a mano en la conversación. Con palabra dispara un automensaje; con link abre esa página (ej. tu agenda).</p>
+        <p className="text-[12px] text-[var(--text-muted)]">Siempre a mano en la conversación. Con palabra dispara una automatización; con link abre esa página (ej. tu agenda).</p>
         {menu.map((m, i) => (
           <div key={i} className="flex items-center gap-1.5">
             <Entrada value={m.titulo} maxLength={30} placeholder="Agendar llamada" aria-label={`Botón ${i + 1}`} className="min-w-0 flex-[2]"

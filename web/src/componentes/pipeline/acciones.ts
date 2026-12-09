@@ -24,7 +24,7 @@ export function resumirAccion(a: AccionEtapa): string {
   switch (a.tipo) {
     case 'dm': return a.texto ? `le manda el DM «${corto(String(a.texto))}»` : 'le manda un DM';
     case 'recurso': return 'le manda un recurso (audio o archivo)';
-    case 'flujo': return 'arranca un automensaje';
+    case 'flujo': return 'arranca una automatización';
     case 'etiquetar': return a.etiqueta ? `le pone la etiqueta «${a.etiqueta}»` : 'le pone una etiqueta';
     case 'quitar_etiqueta': return a.etiqueta ? `le saca la etiqueta «${a.etiqueta}»` : 'le saca una etiqueta';
     case 'email': return 'lo suma a una secuencia de email';

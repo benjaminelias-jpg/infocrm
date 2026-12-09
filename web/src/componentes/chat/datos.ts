@@ -91,5 +91,5 @@ export function yo(): { id: string | null; nombre: string; rol: string } {
   return { id: s?.usuario?.id ?? null, nombre: s?.usuario?.nombre ?? '', rol: s?.usuario?.rol ?? '' };
 }
 
-/** El dueño (o un administrador) puede probar automensajes y conectar Instagram. */
+/** El dueño (o un administrador) puede probar automatizaciones y conectar Instagram. */
 export const esDueno = () => ['owner', 'admin'].includes(yo().rol);

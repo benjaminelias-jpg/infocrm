@@ -578,7 +578,7 @@ export const CONTADORES: Record<string, string> = {
   recursos: 'Recursos que recibió',
   reels: 'Publicaciones distintas que comentó',
   comentarios: 'Comentarios que hizo',
-  automensajes: 'Automensajes distintos que recorrió',
+  automensajes: 'Automatizaciones distintas que recorrió',
   mensajes: 'Mensajes que te escribió',
   calendarios: 'Veces que le mandaste el calendario',
   reuniones: 'Reuniones que agendó',
@@ -1504,7 +1504,7 @@ export async function ponerEnFlujo(cuentaId: string, leadId: string, flujoId: st
   const lead = await queryOne(`SELECT id, ig_user_id FROM leads WHERE cuenta_id = $1 AND id = $2`, [cuentaId, leadId]);
   if (!lead) throw new ErrorAutomatizacion('No encontramos a este lead.');
   const flujo = await queryOne(`SELECT id, nombre, pasos FROM flujos WHERE cuenta_id = $1 AND id = $2`, [cuentaId, flujoId]);
-  if (!flujo) throw new ErrorAutomatizacion('Ese automensaje ya no existe.');
+  if (!flujo) throw new ErrorAutomatizacion('Esa automatización ya no existe.');
   const nodos = normalizarFlujo(flujo.pasos ?? []);
   if (!nodos.some((n) => n.tipo !== 'inicio')) throw new ErrorAutomatizacion(`«${flujo.nombre}» todavía no tiene pasos: armalo en la pizarra.`);
   const problemas = validarFlujo(nodos);

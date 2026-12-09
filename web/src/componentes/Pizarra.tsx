@@ -11,7 +11,7 @@ import TextoConVariables from './TextoConVariables';
 import { api } from '../api';
 
 // =====================================================================
-// Pizarra libre de automensajes, estilo n8n: lienzo infinito punteado,
+// Pizarra libre de automatizaciones, estilo n8n: lienzo infinito punteado,
 // cajas que se mueven a cualquier lado y flechas que se conectan
 // arrastrando desde el punto de salida de un paso hasta otro.
 //   - pasos normales:  siguiente
@@ -837,7 +837,7 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
             <div>
               <div className="mb-1 text-[11px] text-[var(--text-muted)]">Etiquetas que se actualizan solas (la nueva reemplaza a la anterior):</div>
               <FilaChips>
-                {[['📦 Recursos: N', 'Recursos: {{contador.recursos}}'], ['🎬 Reels: N', 'Reels: {{contador.reels}}'], ['⭐ Puntos: N', 'Puntos: {{contador.puntos}}'], ['🤖 Automensajes: N', 'Automensajes: {{contador.automensajes}}']].map(([t, v]) => (
+                {[['📦 Recursos: N', 'Recursos: {{contador.recursos}}'], ['🎬 Reels: N', 'Reels: {{contador.reels}}'], ['⭐ Puntos: N', 'Puntos: {{contador.puntos}}'], ['🤖 Automatizaciones: N', 'Automensajes: {{contador.automensajes}}']].map(([t, v]) => (
                   <Chip key={v} activo={p.etiqueta === v} onClick={() => set('etiqueta', v)}>{t}</Chip>
                 ))}
               </FilaChips>
@@ -943,7 +943,7 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
       return (
         <div className="space-y-3">
           <p className="text-[12px] text-[var(--text-muted)]">
-            El automensaje se pausa hasta que el lead agende en tu calendario (con el link personal de «📅 Mandar calendario»).
+            La automatización se pausa hasta que el lead agende en tu calendario (con el link personal de «📅 Mandar calendario»).
             Sale por «📅 Si agenda» al instante; si no, por el seguimiento.
           </p>
           <LimiteRespuesta p={p} onChange={onChange} que="agenda" />
@@ -952,7 +952,7 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
     case 'esperar_respuesta':
       return (
         <div className="space-y-3">
-          <Campo etiqueta="¿Qué hacés con lo que escribe?" ayuda="El automensaje se pausa acá hasta que el lead escriba.">
+          <Campo etiqueta="¿Qué hacés con lo que escribe?" ayuda="La automatización se pausa acá hasta que el lead escriba.">
             <Seleccion value={p.guardar_en ?? ''} onChange={(e) => set('guardar_en', e.target.value)}>
               <option value="">Solo esperar (no guardar nada)</option>
               <option value="email">Guardarlo como su email</option>

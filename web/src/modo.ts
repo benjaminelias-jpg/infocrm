@@ -1,5 +1,5 @@
-// Versión «solo automensajes» (el ManyChat propio): el Chat con todas sus
-// funciones, Automensajes (la pizarra) y lo justo de Configuración
+// Versión «solo automatizaciones» (el ManyChat propio): el Chat con todas sus
+// funciones, Automatizaciones (la pizarra) y lo justo de Configuración
 // (Instagram y calendario). Nada de Panel, Pipeline, Leads,
 // Contenidos ni Finanzas. Se arma con VITE_SOLO_MANYCHAT=1.
 declare const process: any;

@@ -14,10 +14,10 @@ import {
 } from '../ui';
 
 // El lienzo (React Flow, lo más pesado de la app) se descarga recién al abrir
-// un automensaje: la lista abre rápido, sobre todo en el celular.
+// una automatización: la lista abre rápido, sobre todo en el celular.
 const cargarPizarra = () => import('../componentes/Pizarra');
 const Pizarra = lazy(cargarPizarra);
-/** Con la lista ya a la vista, se baja la pizarra sin apuro (abrir un automensaje queda instantáneo). */
+/** Con la lista ya a la vista, se baja la pizarra sin apuro (abrir una automatización queda instantáneo). */
 function usePrecargarPizarra() {
   useEffect(() => {
     const w = window as any;
@@ -27,8 +27,8 @@ function usePrecargarPizarra() {
 }
 
 // =====================================================================
-// Automensajes: tu ManyChat propio. Lista de automensajes + plantillas, y
-// cada automensaje con su URL (/flujos/<id>, /flujos/nuevo?plantilla=…)
+// Automatizaciones: tu ManyChat propio. Lista de automatizaciones + plantillas, y
+// cada automatización con su URL (/flujos/<id>, /flujos/nuevo?plantilla=…)
 // para que Atrás y recargar funcionen. Probar NO guarda ni activa nada.
 // =====================================================================
 
@@ -169,7 +169,7 @@ function contarPasos(pasos: any[]): number {
 }
 
 const pasosVacios = (): Paso[] => [{ id: 'inicio', tipo: 'inicio', x: 0, y: 0, siguiente: null }];
-// Todo automensaje nuevo nace EN PAUSA: se activa a propósito.
+// Todo automatización nuevo nace EN PAUSA: se activa a propósito.
 const flujoVacio = () => ({ nombre: '', disparo: 'comentario', palabra_clave: '', contenido_id: '', activo: false, pasos: pasosVacios() });
 
 const PREFIJO_BORRADOR = 'infocrm_borrador_flujo_';
@@ -187,7 +187,7 @@ function leerBorradores(): Array<{ clave: string; nombre: string; en: number }> 
 }
 function borrarBorrador(clave: string) { try { localStorage.removeItem(PREFIJO_BORRADOR + clave); } catch { /* sin almacenamiento */ } }
 
-/** Palabras clave normalizadas para detectar choques entre automensajes activos. */
+/** Palabras clave normalizadas para detectar choques entre automatizaciones activos. */
 function palabras(f: any): string[] {
   return String(f.palabra_clave ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
 }
@@ -200,7 +200,7 @@ export default function Flujos() {
   const aviso = useAviso();
   const movil = useEsMovil(768);
   const [tabUrl, setTab] = useParamUrl<'flujos' | 'manychat'>('tab', 'flujos');
-  // Versión solo automensajes: sin la pestaña de palabras del ManyChat externo.
+  // Versión solo automatizaciones: sin la pestaña de palabras del ManyChat externo.
   const tab = SOLO_MANYCHAT ? 'flujos' : tabUrl;
 
   const [flujos, setFlujos] = useState<any[] | null>(null);
@@ -249,18 +249,18 @@ export default function Flujos() {
   const igDesconectado = ig && !ig.conectado;
   const bannerIg = igDesconectado ? (
     <Banner tono="aviso" icono="⚠" accion={<Boton tamano="sm" variante="primario" onClick={() => setGuiaIg(true)}>Conectar Instagram</Boton>}>
-      <b>Instagram no está conectado:</b> tus automensajes todavía no responden.
+      <b>Instagram no está conectado:</b> tus automatizaciones todavía no responden.
     </Banner>
   ) : null;
   const dialogoIg = (
     <Dialogo abierto={guiaIg} onCerrar={() => { setGuiaIg(false); cargar(); }} titulo="Instagram" ancho={580} autoFoco={false}
-      descripcion="Conectalo para que tus automensajes respondan solos.">
+      descripcion="Conectalo para que tus automatizaciones respondan solos.">
       {guiaIg && <GuiaInstagram ig={ig} onCambio={cargar} />}
     </Dialogo>
   );
 
   if (error && !flujos) {
-    return <div className="px-4 py-8"><ErrorCarga error={error} titulo="No pudimos cargar tus automensajes" onReintentar={cargar} /></div>;
+    return <div className="px-4 py-8"><ErrorCarga error={error} titulo="No pudimos cargar tus automatizaciones" onReintentar={cargar} /></div>;
   }
   if (!flujos) return <div className="px-4 py-5 lg:px-8"><EsqueletoPantalla tarjetas={3} filas={4} /></div>;
 
@@ -278,17 +278,17 @@ export default function Flujos() {
   // ---------------- Lista ----------------
   return (
     <div className="px-4 py-5 lg:px-8">
-      <Cabecera titulo="Automensajes" subtitulo="Tu ManyChat propio: armá tus automensajes en una pizarra libre y el CRM responde solo." />
+      <Cabecera titulo="Automatizaciones" subtitulo="Tu ManyChat propio: armá tus automatizaciones en una pizarra libre y el CRM responde solo." />
       {!SOLO_MANYCHAT && (
         <Pestanas className="mt-3" actual={tab} onCambiar={setTab}
-          pestanas={[{ id: 'flujos', etiqueta: 'Mis automensajes', contador: flujos.length }, { id: 'manychat', etiqueta: 'Palabras de ManyChat' }]} />
+          pestanas={[{ id: 'flujos', etiqueta: 'Mis automatizaciones', contador: flujos.length }, { id: 'manychat', etiqueta: 'Palabras de ManyChat' }]} />
       )}
 
       {tab === 'manychat' ? (
         <div className="mt-3">
           <p className="mb-2 text-[13px] text-[var(--text-secondary)]">
             ¿Seguís usando ManyChat? Acá unís cada palabra clave con su reel, para saber de qué contenido viene cada lead.
-            Los automensajes del CRM no lo necesitan: ya saben de qué reel vino cada uno.
+            Las automatizaciones del CRM no lo necesitan: ya saben de qué reel vino cada uno.
           </p>
           <Automatizaciones embebido />
         </div>
@@ -298,11 +298,11 @@ export default function Flujos() {
           onNuevo={() => setNuevo(true)} onCambio={cargar} />
       )}
 
-      <Dialogo abierto={nuevo} onCerrar={() => setNuevo(false)} titulo="Nuevo automensaje" ancho={720} autoFoco={false}
+      <Dialogo abierto={nuevo} onCerrar={() => setNuevo(false)} titulo="Nueva automatización" ancho={720} autoFoco={false}
         descripcion="Empezá con una plantilla (la ajustás en 1 minuto) o desde una pizarra en blanco.">
         <ElegirComienzo ctx={ctx} onElegir={(slug) => { setNuevo(false); navegar(slug ? `/flujos/nuevo?plantilla=${slug}` : '/flujos/nuevo'); }} />
       </Dialogo>
-      {movil && tab === 'flujos' && <BotonFlotante etiqueta="Nuevo automensaje" onClick={() => setNuevo(true)} />}
+      {movil && tab === 'flujos' && <BotonFlotante etiqueta="Nueva automatización" onClick={() => setNuevo(true)} />}
       {dialogoIg}
     </div>
   );
@@ -324,7 +324,7 @@ function ListaAutomensajes({ flujos, ctx, ig, bannerIg, borradores, onDescartarB
   const [q, setQ] = useState('');
   const activos = flujos.filter((f) => f.activo).length;
 
-  // Choques: dos automensajes activos que responden a lo mismo (solo contesta el más viejo).
+  // Choques: dos automatizaciones activos que responden a lo mismo (solo contesta el más viejo).
   const choques = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const f of flujos.filter((x) => x.activo)) {
@@ -384,8 +384,8 @@ function ListaAutomensajes({ flujos, ctx, ig, bannerIg, borradores, onDescartarB
 
       {flujos.length === 0 ? (
         <>
-          <Vacio icono="⚡" titulo="Todavía no tenés automensajes" texto="Elegí una plantilla: en 1 minuto tenés uno andando."
-            accion={<Boton variante="primario" onClick={onNuevo}>+ Nuevo automensaje</Boton>} />
+          <Vacio icono="⚡" titulo="Todavía no tenés automatizaciones" texto="Elegí una plantilla: en 1 minuto tenés uno andando."
+            accion={<Boton variante="primario" onClick={onNuevo}>+ Nueva automatización</Boton>} />
           <div>
             <h2 className="mb-2 text-[13px] font-semibold">Plantillas para empezar rápido</h2>
             {plantillas}
@@ -394,7 +394,7 @@ function ListaAutomensajes({ flujos, ctx, ig, bannerIg, borradores, onDescartarB
       ) : (
         <>
           <section>
-            <TituloSeccion titulo="Tus automensajes" subtitulo={`${plural(activos, 'activo')} de ${fmtNum(flujos.length)}`} onMas={onNuevo} textoMas="Nuevo"
+            <TituloSeccion titulo="Tus automatizaciones" subtitulo={`${plural(activos, 'activa')} de ${fmtNum(flujos.length)}`} onMas={onNuevo} textoMas="Nueva"
               derecha={<Boton tamano="sm" variante="secundario" onClick={() => setMenuChat(true)}>☰ Menú del chat</Boton>} />
             <MenuChat abierto={menuChat} onCerrar={() => setMenuChat(false)}
               palabras={[...new Set(flujos.filter((f: any) => f.disparo === 'boton' && f.palabra_clave).flatMap((f: any) => String(f.palabra_clave).split(',').map((x: string) => x.trim().toUpperCase()).filter(Boolean)))]} />
@@ -591,7 +591,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   const [editando, setEditando] = useState<string | null>(existente?.id ?? null);
   const [guardando, setGuardando] = useState(false);
   const [autoguardado, setAutoguardado] = useState<number | null>(null);
-  // Estadísticas por paso (últimos 30 días) de un automensaje ya guardado.
+  // Estadísticas por paso (últimos 30 días) de una automatización ya guardado.
   const [conteos, setConteos] = useState<Record<string, number> | null>(null);
   useEffect(() => {
     if (!editando) return;
@@ -605,7 +605,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   const [revision, setRevision] = useState<{ problemas: any[]; advertencias: any[] }>({ problemas: [], advertencias: [] });
   const [prueba, setPrueba] = useState<{ abierta: boolean; respuestas: Record<string, string>; texto: string; resultado: any; cargando: boolean }>(
     { abierta: false, respuestas: {}, texto: '', resultado: null, cargando: false });
-  // Después del primer guardado, el borrador ya va con el id del automensaje.
+  // Después del primer guardado, el borrador ya va con el id de la automatización.
   const clave = editando ?? claveInicial;
   const [borrador, setBorrador] = useState<{ form: any; en: number } | null>(() => {
     try { const b = localStorage.getItem(PREFIJO_BORRADOR + claveInicial); return b ? JSON.parse(b) : null; } catch { return null; }
@@ -650,7 +650,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   async function guardar(silencioso = false): Promise<any | null> {
     if (!String(form.nombre ?? '').trim()) {
       if (silencioso) return null;
-      aviso.error('Ponele un nombre al automensaje.');
+      aviso.error('Ponele un nombre a la automatización.');
       if (movil) setRenombrar(true); else document.getElementById('nombre-automensaje')?.focus();
       return null;
     }
@@ -688,7 +688,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
     } catch (err: any) { if (!silencioso) aviso.error(err.message); return null; } finally { setGuardando(false); }
   }
 
-  // Autoguardado: 2,5 s después del último cambio. Si el automensaje está
+  // Autoguardado: 2,5 s después del último cambio. Si la automatización está
   // ACTIVO y todavía le falta completar algo, no se guarda solo (lo pausaría):
   // queda el borrador local hasta que esté listo o toques Guardar.
   const autoRef = useRef(guardar);
@@ -728,8 +728,8 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   if (!esNuevo && !existente && !editando) {
     return (
       <div className="px-4 py-8">
-        <Vacio icono="🔎" titulo="No encontramos ese automensaje" texto="Puede que lo hayan borrado."
-          accion={<Boton variante="primario" onClick={() => navegar('/flujos')}>Ver mis automensajes</Boton>} />
+        <Vacio icono="🔎" titulo="No encontramos esa automatización" texto="Puede que lo hayan borrado."
+          accion={<Boton variante="primario" onClick={() => navegar('/flujos')}>Ver mis automatizaciones</Boton>} />
       </div>
     );
   }
@@ -765,7 +765,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
     <div className="alto-app flex flex-col">
       {/* Cabecera: una sola fila (en el celular, lo secundario va al ⋯) */}
       <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] px-2 py-2 sm:px-3">
-        <button type="button" onClick={volver} aria-label="Volver a mis automensajes"
+        <button type="button" onClick={volver} aria-label="Volver a mis automatizaciones"
           className="ui-foco flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[var(--page-plane)]"><Icono nombre="volver" tam={20} /></button>
         {movil ? (
           <button type="button" onClick={() => setRenombrar(true)} className="ui-foco min-w-0 flex-1 truncate text-left text-[15px] font-semibold">
@@ -773,7 +773,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
           </button>
         ) : (
           <Entrada id="nombre-automensaje" value={form.nombre} onChange={(e) => setForm((f: any) => ({ ...f, nombre: e.target.value }))}
-            placeholder="Nombre del automensaje" className="!w-[280px] font-medium" aria-label="Nombre del automensaje" />
+            placeholder="Nombre de la automatización" className="!w-[280px] font-medium" aria-label="Nombre de la automatización" />
         )}
         {!movil && (form.disparo === 'manual'
           ? <span className="text-[12px] text-[var(--text-muted)]" title="No arranca solo: lo ponés desde la conversación">⚡ Se pone desde el chat</span>
@@ -781,7 +781,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
         {!movil && chipRevision}
         <div className="flex-1" />
         {movil ? (
-          <Menu alinear="derecha" titulo={form.nombre || 'Automensaje'} disparador={({ alternar, abierto }) => (
+          <Menu alinear="derecha" titulo={form.nombre || 'Automatización'} disparador={({ alternar, abierto }) => (
             <button type="button" onClick={alternar} aria-label="Más acciones" aria-expanded={abierto}
               className="ui-foco flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--page-plane)]"><Icono nombre="puntos" tam={18} /></button>
           )}>
@@ -838,7 +838,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
         </Dialogo>
       )}
 
-      <Dialogo abierto={renombrar} onCerrar={() => setRenombrar(false)} titulo="Nombre del automensaje"
+      <Dialogo abierto={renombrar} onCerrar={() => setRenombrar(false)} titulo="Nombre de la automatización"
         pie={<Boton variante="primario" onClick={() => setRenombrar(false)}>Listo</Boton>}>
         <Entrada value={form.nombre} onChange={(e) => setForm((f: any) => ({ ...f, nombre: e.target.value }))}
           placeholder="Ej.: Guía por comentario" onKeyDown={(e) => { if (e.key === 'Enter') setRenombrar(false); }} />

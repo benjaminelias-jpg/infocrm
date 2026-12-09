@@ -27,7 +27,7 @@ export function estadoEspera(e: Espera): string {
   return cuando ? `espera su respuesta; si no contesta, sigue el ${cuando}` : 'espera su respuesta';
 }
 
-/** Las ramas «Y también» de un mismo automensaje son varias esperas: se muestran como una. */
+/** Las ramas «Y también» de un misma automatización son varias esperas: se muestran como una. */
 function agrupar(esperas: Espera[]): Espera[][] {
   const m = new Map<string, Espera[]>();
   for (const e of esperas) {
@@ -37,7 +37,7 @@ function agrupar(esperas: Espera[]): Espera[][] {
   return [...m.values()];
 }
 
-/** Chip de la cabecera: «⚡ Automatización» o el automensaje en el que está. */
+/** Chip de la cabecera: «⚡ Automatización» o la automatización en el que está. */
 export function ChipAutomatizacion({ esperas, nombre, onPoner, onSacar }: {
   esperas: Espera[]; nombre: string; onPoner: () => void; onSacar: (flujoId?: string | null) => Promise<void> | void;
 }) {
@@ -83,7 +83,7 @@ export function ChipAutomatizacion({ esperas, nombre, onPoner, onSacar }: {
   );
 }
 
-/** Elegir el automensaje y ponerlo. */
+/** Elegir la automatización y ponerlo. */
 export function DialogoAutomatizacion({ abierto, onCerrar, leadId, nombre, ventana, actual, onPuesto }: {
   abierto: boolean; onCerrar: () => void; leadId: string; nombre: string; ventana: Hilo['ventana'] | null;
   actual: Espera[]; onPuesto: (r: ResultadoPoner) => void;
@@ -164,9 +164,9 @@ export function DialogoAutomatizacion({ abierto, onCerrar, leadId, nombre, venta
           </p>
         )}
 
-        {error && <ErrorCarga error={error} onReintentar={cargar} titulo="No pudimos traer tus automensajes" compacto />}
+        {error && <ErrorCarga error={error} onReintentar={cargar} titulo="No pudimos traer tus automatizaciones" compacto />}
         {!lista && !error && (
-          <div className="space-y-2" aria-busy="true" aria-label="Cargando automensajes">
+          <div className="space-y-2" aria-busy="true" aria-label="Cargando automatizaciones">
             {[0, 1, 2].map((i) => <Esqueleto key={i} alto={54} className="!rounded-lg" />)}
           </div>
         )}
@@ -188,7 +188,7 @@ export function DialogoAutomatizacion({ abierto, onCerrar, leadId, nombre, venta
               <section className="space-y-2">
                 <button type="button" onClick={() => setVerOtros((v) => !v)} aria-expanded={verOtros}
                   className="ui-foco flex w-full items-center gap-1.5 rounded-md text-left text-[12px] font-semibold uppercase tracking-wide text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                  <IconoChat nombre={verOtros ? 'chevronAbajo' : 'chevronDerecha'} tam={13} /> Otros automensajes ({otros.length})
+                  <IconoChat nombre={verOtros ? 'chevronAbajo' : 'chevronDerecha'} tam={13} /> Otros automatizaciones ({otros.length})
                 </button>
                 {verOtros && (
                   <>

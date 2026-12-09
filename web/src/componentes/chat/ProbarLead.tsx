@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { api } from '../../api';
 import { Boton, Campo, Dialogo, Entrada, useAviso } from '../../ui';
 
-// "Probar automensajes" (solo el dueño): simula que este lead hace algo en
-// Instagram. Los automensajes corren de verdad en el CRM (pueden cambiarle la
+// "Probar automatizaciones" (solo el dueño): simula que este lead hace algo en
+// Instagram. Las automatizaciones corren de verdad en el CRM (pueden cambiarle la
 // etapa o el puntaje), pero no se manda nada a Instagram.
 
 const OPCIONES: Array<{ id: string; texto: string; icono: string; pide?: string }> = [
@@ -31,9 +31,9 @@ export function ProbarLead({ abierto, onCerrar, leadId, nombre, onListo }: {
       const r = await api<any>('/instagram/simular-evento', {
         method: 'POST', json: { lead_id: leadId, tipo, texto: op.pide ? texto.trim() || undefined : undefined },
       });
-      aviso.info(r?.reanudado ? '🧪 El lead respondió y su automensaje siguió donde estaba.'
-        : r?.flujo ? `🧪 Se disparó el automensaje «${r.flujo}»${r.omitido ? ` (${r.omitido})` : ''}.`
-          : '🧪 Listo. Ningún automensaje coincide con esto.');
+      aviso.info(r?.reanudado ? '🧪 El lead respondió y su automatización siguió donde estaba.'
+        : r?.flujo ? `🧪 Se disparó la automatización «${r.flujo}»${r.omitido ? ` (${r.omitido})` : ''}.`
+          : '🧪 Listo. Ninguna automatización coincide con esto.');
       setTexto('');
       onCerrar();
       onListo();
@@ -45,8 +45,8 @@ export function ProbarLead({ abierto, onCerrar, leadId, nombre, onListo }: {
   }
 
   return (
-    <Dialogo abierto={abierto} onCerrar={onCerrar} titulo="Probar tus automensajes" ancho={480} autoFoco={false}
-      descripcion={`Hacé de cuenta que ${nombre} hace algo en Instagram. Tus automensajes corren de verdad en el CRM con este lead, pero no se manda nada a Instagram.`}
+    <Dialogo abierto={abierto} onCerrar={onCerrar} titulo="Probar tus automatizaciones" ancho={480} autoFoco={false}
+      descripcion={`Hacé de cuenta que ${nombre} hace algo en Instagram. Tus automatizaciones corren de verdad en el CRM con este lead, pero no se manda nada a Instagram.`}
       pie={<>
         <Boton variante="fantasma" onClick={onCerrar}>Cancelar</Boton>
         <Boton variante="primario" onClick={() => probar()} cargando={ocupado}>Probar</Boton>
@@ -65,7 +65,7 @@ export function ProbarLead({ abierto, onCerrar, leadId, nombre, onListo }: {
           ))}
         </div>
         {op.pide && (
-          <Campo etiqueta={op.pide} htmlFor="probar-texto" ayuda="Escribí la palabra clave de tu automensaje para ver si se dispara.">
+          <Campo etiqueta={op.pide} htmlFor="probar-texto" ayuda="Escribí la palabra clave de tu automatización para ver si se dispara.">
             <Entrada id="probar-texto" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ej. GUIA" maxLength={1000} />
           </Campo>
         )}
