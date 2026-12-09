@@ -11,7 +11,6 @@ import ErrorPantalla from './componentes/ErrorPantalla';
 import { SOLO_MANYCHAT, EN_KUNFUPAY } from './modo';
 import AccesoKunfupay from './kunfupay/Acceso';
 import MarcoKunfupay, { nombreEnKunfupay } from './kunfupay/MarcoKunfupay';
-import Proximamente from './kunfupay/Proximamente';
 import {
   ProveedorAvisos, Menu, ItemMenu, SeparadorMenu, Boton, Campo, Dialogo, Entrada, EsqueletoPantalla, useTema, type Tema,
 } from './ui';
@@ -266,7 +265,7 @@ function Marco({ children }: { children: React.ReactNode }) {
   const [compacto, setCompacto] = useState(() => { try { if (window.self !== window.top) return true; return localStorage.getItem('infocrm_menu_compacto') === '1'; } catch { return true; } });
   const alternarCompacto = () => setCompacto((v) => { try { localStorage.setItem('infocrm_menu_compacto', v ? '0' : '1'); } catch { /* sin almacenamiento */ } return !v; });
   // Dentro de Kunfupay, Resumen y Finanzas no van como pestaña (Finanzas (está en Ajustes, como «Próximamente»).
-  const visibles = permitidos(sesion?.usuario?.rol).filter((d) => !(EN_KUNFUPAY && (d === FINANZAS || d === PANEL)));
+  const visibles = permitidos(sesion?.usuario?.rol).filter((d) => !(EN_KUNFUPAY && (d === FINANZAS || d === PANEL || d === PIPELINE)));
   const grupos = GRUPOS.map((g) => ({ ...g, items: g.items.filter((d) => visibles.includes(d)) })).filter((g) => g.items.length);
   const BARRA = visibles.slice(0, 4);
   const EN_MAS = visibles.slice(4);
@@ -490,9 +489,7 @@ export default function App() {
           <>
             <Route path="/" element={EN_KUNFUPAY ? <Navigate to="/chat" replace /> : <Protegida><Panel /></Protegida>} />
             <Route path="/contenidos" element={<Protegida><Contenidos /></Protegida>} />
-            <Route path="/pipeline" element={EN_KUNFUPAY
-              ? <Protegida><Proximamente titulo="Pipeline" icono="pipeline" texto="Muy pronto vas a ver a cada contacto avanzar por etapas, desde el primer mensaje hasta la venta." /></Protegida>
-              : <Protegida><Pipeline /></Protegida>} />
+            <Route path="/pipeline" element={EN_KUNFUPAY ? <Navigate to="/conexiones?tab=pipeline" replace /> : <Protegida><Pipeline /></Protegida>} />
             <Route path="/leads" element={<Protegida><Leads /></Protegida>} />
             <Route path="/finanzas" element={EN_KUNFUPAY ? <Navigate to="/conexiones?tab=finanzas" replace /> : <Protegida><Finanzas /></Protegida>} />
             <Route path="/reglas" element={<Navigate to="/pipeline?config=reglas" replace />} />

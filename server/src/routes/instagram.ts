@@ -30,6 +30,8 @@ const esquemaFlujo = z.object({
   contenido_id: z.string().uuid().nullable().optional(),
   pasos: z.array(PASO).default([]),
   activo: z.boolean().optional(),
+  // Carpeta donde se guarda (solo para ordenar la lista; null = sin carpeta).
+  carpeta: z.string().trim().max(60).nullable().optional(),
 });
 
 /** Token que se pega en Meta al suscribir el webhook (estable por instalación). */
@@ -297,8 +299,8 @@ export default async function rutasInstagram(app: FastifyInstance) {
   app.post('/api/flujos/:id/duplicar', async (req, reply) => {
     const { id } = req.params as { id: string };
     const fila = await queryOne(
-      `INSERT INTO flujos (cuenta_id, nombre, descripcion, disparo, palabra_clave, contenido_id, pasos, activo)
-       SELECT cuenta_id, nombre || ' (copia)', descripcion, disparo, palabra_clave, contenido_id, pasos, false
+      `INSERT INTO flujos (cuenta_id, nombre, descripcion, disparo, palabra_clave, contenido_id, pasos, activo, carpeta)
+       SELECT cuenta_id, nombre || ' (copia)', descripcion, disparo, palabra_clave, contenido_id, pasos, false, carpeta
          FROM flujos WHERE cuenta_id=$1 AND id=$2 RETURNING *`, [req.sesion.cuentaId, id]);
     if (!fila) throw noEncontrado('Flujo');
     return reply.code(201).send(fila);

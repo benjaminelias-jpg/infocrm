@@ -27,14 +27,15 @@ import Proximamente, { KunfuCalendar } from '../kunfupay/Proximamente';
 // la red: nunca "Sin conectar" por un error) y la acción justa. Tocarla abre
 // una guía paso a paso (en la URL: Atrás la cierra, recargar la mantiene).
 
-type Tab = 'conexiones' | 'calendario' | 'equipo' | 'negocio' | 'finanzas' | 'tecnicos';
+type Tab = 'conexiones' | 'calendario' | 'equipo' | 'negocio' | 'pipeline' | 'finanzas' | 'tecnicos';
 const TABS: Array<{ id: Tab; etiqueta: string }> = [
   { id: 'conexiones', etiqueta: 'Conexiones' },
   { id: 'calendario', etiqueta: 'Calendario' },
   { id: 'equipo', etiqueta: 'Equipo' },
   { id: 'negocio', etiqueta: 'Tu negocio' },
-  ...(EN_KUNFUPAY ? [{ id: 'finanzas', etiqueta: 'Finanzas' }] : []),
-  { id: 'tecnicos', etiqueta: 'Para técnicos' },
+  ...(EN_KUNFUPAY ? [{ id: 'pipeline', etiqueta: 'Pipeline' }, { id: 'finanzas', etiqueta: 'Finanzas' }] : []),
+  // Dentro de Kunfupay se esconde lo técnico (webhooks, API): es para gente que arranca de cero.
+  ...(EN_KUNFUPAY ? [] : [{ id: 'tecnicos', etiqueta: 'Para técnicos' }]),
 ].filter((t) => !SOLO_MANYCHAT || t.id === 'conexiones' || t.id === 'calendario') as Array<{ id: Tab; etiqueta: string }>;
 
 const APPS: Record<ClaveApp, { titulo: string; descripcion: string; logo: App }> = {
@@ -260,6 +261,9 @@ export default function Conexiones() {
       <ContenidoDeslizable pestanas={TABS} actual={tab} onCambiar={setTab} className="mt-4">
         {tab === 'conexiones' && contenidoConexiones}
         {tab === 'calendario' && (EN_KUNFUPAY ? <KunfuCalendar /> : <Calendarios />)}
+        {tab === 'pipeline' && EN_KUNFUPAY && (
+          <Proximamente titulo="Pipeline" icono="pipeline" texto="Muy pronto vas a ver a cada contacto avanzar por etapas, desde el primer mensaje hasta la venta." />
+        )}
         {tab === 'finanzas' && EN_KUNFUPAY && (
           <Proximamente titulo="Finanzas" icono="finanzas" texto="Muy pronto vas a ver tus ingresos, cobros y comisiones del equipo, todo conectado con tus ventas de Kunfupay." />
         )}

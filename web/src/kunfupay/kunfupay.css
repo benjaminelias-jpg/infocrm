@@ -57,8 +57,8 @@ html.kfp body { font-family: var(--kfp-fuente); }
 html.kfp .tarjeta { border-radius: 16px; border-color: var(--border-hairline); }
 
 /* Alto disponible: la fila de pestañas (y, en la demo, la barra y los márgenes del panel) no cuentan. */
-html.kfp .kfp-crm { --alto-arriba: calc(var(--alto-replica) + 58px); }
-html.kfp .kfp-pestanas { height: 58px; }
+html.kfp .kfp-crm { --alto-arriba: calc(var(--alto-replica) + 66px); }
+html.kfp .kfp-pestanas { height: 66px; }
 @media (max-width: 900px) { html.kfp { --kfp-gutter: 12px; } }
 
 /* Demo con la réplica del panel: la app vive en una caja con su propio scroll,
@@ -69,3 +69,29 @@ html.kfp .kfp-barra { height: 64px; }
   html.kfp .kfp-replica { --alto-replica: 148px; } /* 20 arriba + 88 barra + 20 + 20 abajo */
   html.kfp .kfp-barra { height: 88px; margin-bottom: 20px; }
 }
+
+/* ===== Modo fácil (dentro de Kunfupay): letra más grande y menos gris =====
+   Pensado para quien arranca de cero: todo se lee sin forzar la vista. */
+html.kfp {
+  --text-secondary: #3f3f46;
+  --text-muted: #52525b;
+}
+@media (prefers-color-scheme: dark) {
+  html.kfp:not([data-theme="light"]) { --text-secondary: #e4e4e7; --text-muted: #c4c4cc; }
+}
+html.kfp[data-theme="dark"] { --text-secondary: #e4e4e7; --text-muted: #c4c4cc; }
+
+html.kfp .kfp-crm main .text-\[10px\] { font-size: 12px; }
+html.kfp .kfp-crm main .text-\[11px\] { font-size: 13px; }
+html.kfp .kfp-crm main .text-\[12px\] { font-size: 14px; }
+html.kfp .kfp-crm main .text-\[13px\] { font-size: 15px; }
+html.kfp .kfp-crm main .text-\[14px\] { font-size: 16px; }
+html.kfp .kfp-crm main .text-xs { font-size: 13px; }
+html.kfp .kfp-crm main .text-sm { font-size: 15px; }
+html.kfp .kfp-crm main h1 { font-size: 26px; }
+/* Pestañas de arriba más grandes y fáciles de tocar */
+html.kfp .kfp-pestanas a { font-size: 14px; padding-left: 16px; padding-right: 16px; }
+html.kfp .kfp-pestanas a svg { width: 22px; height: 22px; }
+/* Diálogos y menús flotantes también */
+html.kfp [role="dialog"] .text-\[12px\], html.kfp [role="menu"] .text-\[12px\] { font-size: 14px; }
+html.kfp [role="dialog"] .text-\[13px\], html.kfp [role="menu"] .text-\[13px\] { font-size: 15px; }

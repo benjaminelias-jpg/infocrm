@@ -7,7 +7,7 @@ import Automatizaciones from './Automatizaciones';
 import GuiaInstagram from '../componentes/integraciones/GuiaInstagram';
 import MenuChat from '../componentes/MenuChat';
 import Icono from '../componentes/Iconos';
-import { SOLO_MANYCHAT } from '../modo';
+import { SOLO_MANYCHAT, EN_KUNFUPAY } from '../modo';
 import {
   Banner, Boton, BotonFlotante, Buscador, Carrusel, Chip, Desplegable, Dialogo, Entrada, ErrorCarga, EsqueletoPantalla,
   FilaChips, Girando, Insignia, Interruptor, ItemMenu, Menu, Pestanas, SeparadorMenu, TituloSeccion, Vacio, useAviso, useEsMovil, useParamUrl,
@@ -278,13 +278,14 @@ export default function Flujos() {
   // ---------------- Lista ----------------
   return (
     <div className="px-4 py-5 lg:px-8">
-      <Cabecera titulo="Automatizaciones" subtitulo="Tu ManyChat propio: armá tus automatizaciones en una pizarra libre y el CRM responde solo." />
-      {!SOLO_MANYCHAT && (
+      {/* Dentro de Kunfupay la pestaña ya dice «Automatizaciones»: sin título repetido, todo el espacio para la lista. */}
+      {!EN_KUNFUPAY && <Cabecera titulo="Automatizaciones" subtitulo="Tu ManyChat propio: armá tus automatizaciones en una pizarra libre y el CRM responde solo." />}
+      {!SOLO_MANYCHAT && !EN_KUNFUPAY && (
         <Pestanas className="mt-3" actual={tab} onCambiar={setTab}
           pestanas={[{ id: 'flujos', etiqueta: 'Mis automatizaciones', contador: flujos.length }, { id: 'manychat', etiqueta: 'Palabras de ManyChat' }]} />
       )}
 
-      {tab === 'manychat' ? (
+      {tab === 'manychat' && !EN_KUNFUPAY ? (
         <div className="mt-3">
           <p className="mb-2 text-[13px] text-[var(--text-secondary)]">
             ¿Seguís usando ManyChat? Acá unís cada palabra clave con su reel, para saber de qué contenido viene cada lead.
@@ -292,6 +293,8 @@ export default function Flujos() {
           </p>
           <Automatizaciones embebido />
         </div>
+      ) : EN_KUNFUPAY ? (
+        <ListaFacil flujos={flujos} bannerIg={bannerIg} onNuevo={() => setNuevo(true)} onCambio={cargar} />
       ) : (
         <ListaAutomensajes flujos={flujos} ctx={ctx} ig={ig} bannerIg={bannerIg} borradores={borradores}
           onDescartarBorrador={(clave) => { borrarBorrador(clave); setBorradores(leerBorradores()); }}
@@ -395,7 +398,7 @@ function ListaAutomensajes({ flujos, ctx, ig, bannerIg, borradores, onDescartarB
         <>
           <section>
             <TituloSeccion titulo="Tus automatizaciones" subtitulo={`${plural(activos, 'activa')} de ${fmtNum(flujos.length)}`} onMas={onNuevo} textoMas="Nueva"
-              derecha={<Boton tamano="sm" variante="secundario" onClick={() => setMenuChat(true)}>☰ Menú del chat</Boton>} />
+              derecha={EN_KUNFUPAY ? undefined : <Boton tamano="sm" variante="secundario" onClick={() => setMenuChat(true)}>☰ Menú del chat</Boton>} />
             <MenuChat abierto={menuChat} onCerrar={() => setMenuChat(false)}
               palabras={[...new Set(flujos.filter((f: any) => f.disparo === 'boton' && f.palabra_clave).flatMap((f: any) => String(f.palabra_clave).split(',').map((x: string) => x.trim().toUpperCase()).filter(Boolean)))]} />
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -421,6 +424,193 @@ function ListaAutomensajes({ flujos, ctx, ig, bannerIg, borradores, onDescartarB
           </Desplegable>
         </>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Lista fácil (dentro de Kunfupay): grande, sin datos de más y con carpetas.
+// ---------------------------------------------------------------------
+
+const CLAVE_CARPETAS = 'crm_carpetas_automatizaciones';
+function leerCarpetasVacias(): string[] {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CARPETAS) ?? '[]'); } catch { return []; }
+}
+function guardarCarpetasVacias(xs: string[]) {
+  try { localStorage.setItem(CLAVE_CARPETAS, JSON.stringify(xs)); } catch { /* sin almacenamiento: no pasa nada */ }
+}
+
+/** Una frase simple de qué la dispara: «Cuando comentan GUÍA». */
+function cuando(fl: any): string {
+  const ps = palabras(fl);
+  const pal = ps.length ? ` «${ps.join('», «')}»` : '';
+  switch (fl.disparo) {
+    case 'comentario': return ps.length ? `Cuando comentan${pal}` : 'Cuando alguien comenta';
+    case 'dm': return ps.length ? `Cuando te escriben${pal}` : 'Cuando alguien te escribe';
+    case 'manual': return 'La ponés vos desde la Bandeja';
+    case 'boton': return `Cuando tocan el botón${pal}`;
+    default: return DISPAROS.find((x) => x.v === fl.disparo)?.t ?? '';
+  }
+}
+
+function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
+  flujos: any[]; bannerIg: React.ReactNode; onNuevo: () => void; onCambio: () => Promise<void> | void;
+}) {
+  const navegar = useNavigate();
+  const aviso = useAviso();
+  const [vacias, setVacias] = useState<string[]>(leerCarpetasVacias);
+  const [cerradas, setCerradas] = useState<Set<string>>(new Set());
+  const [nuevaCarpeta, setNuevaCarpeta] = useState<{ para?: any } | null>(null);
+  const [nombre, setNombre] = useState('');
+  const [q, setQ] = useState('');
+
+  const carpetas = useMemo(() => {
+    const deFlujos = flujos.map((f) => f.carpeta).filter(Boolean) as string[];
+    return [...new Set([...deFlujos, ...vacias])].sort((a, b) => a.localeCompare(b, 'es'));
+  }, [flujos, vacias]);
+  const filtrados = flujos.filter((f) => !q.trim() || `${f.nombre} ${f.palabra_clave ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+
+  async function mover(fl: any, carpeta: string | null) {
+    try {
+      await api(`/flujos/${fl.id}`, { method: 'PATCH', json: { carpeta } });
+      await onCambio();
+      aviso.exito(carpeta ? `«${fl.nombre}» está en «${carpeta}»` : `«${fl.nombre}» salió de la carpeta`);
+    } catch (e: any) { aviso.error(e.message); }
+  }
+  async function crearCarpeta() {
+    const n = nombre.trim().slice(0, 60);
+    if (!n) return;
+    const nuevas = [...new Set([...vacias, n])]; setVacias(nuevas); guardarCarpetasVacias(nuevas);
+    const para = nuevaCarpeta?.para; setNuevaCarpeta(null); setNombre('');
+    if (para) await mover(para, n); else aviso.exito(`Carpeta «${n}» creada. Mové una automatización con el botón ⋯`);
+  }
+  function borrarCarpetaVacia(c: string) {
+    const nuevas = vacias.filter((x) => x !== c); setVacias(nuevas); guardarCarpetasVacias(nuevas);
+  }
+  async function cambiarActivo(fl: any, activo: boolean) {
+    try {
+      const r = await api<any>(`/flujos/${fl.id}`, { method: 'PATCH', json: { activo } });
+      if (activo && !r.activo) aviso.error(<>«{fl.nombre}» todavía no se puede encender: {r.avisos?.[0] ?? 'le falta completar algo'}</>, { texto: 'Abrir', onClick: () => navegar(`/flujos/${fl.id}`) });
+      await onCambio();
+    } catch (e: any) { aviso.error(e.message); }
+  }
+  async function duplicar(fl: any) {
+    try { await api(`/flujos/${fl.id}/duplicar`, { method: 'POST' }); await onCambio(); aviso.exito('Copia creada (apagada)'); } catch (e: any) { aviso.error(e.message); }
+  }
+  async function borrar(fl: any) {
+    try { await api(`/flujos/${fl.id}`, { method: 'DELETE' }); await onCambio(); aviso.exito(`«${fl.nombre}» borrada`); } catch (e: any) { aviso.error(e.message); }
+  }
+
+  const grupos: Array<{ carpeta: string | null; items: any[] }> = [
+    ...carpetas.map((c) => ({ carpeta: c, items: filtrados.filter((f) => f.carpeta === c) })),
+    { carpeta: null, items: filtrados.filter((f) => !f.carpeta || !carpetas.includes(f.carpeta)) },
+  ];
+  const alternar = (c: string) => setCerradas((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <Boton variante="primario" onClick={onNuevo} className="!h-12 !px-6 !text-[16px]">＋ Nueva automatización</Boton>
+        <Boton variante="secundario" onClick={() => { setNombre(''); setNuevaCarpeta({}); }} className="!h-12 !px-5 !text-[16px]">📁 Nueva carpeta</Boton>
+        {flujos.length > 8 && <Buscador valor={q} onCambiar={setQ} placeholder="Buscar…" className="w-full sm:ml-auto sm:w-[260px]" />}
+      </div>
+      {bannerIg}
+
+      {flujos.length === 0 ? (
+        <div className="tarjeta flex flex-col items-center gap-4 px-6 py-14 text-center">
+          <span className="text-[44px]" aria-hidden>⚡</span>
+          <h2 className="text-[22px] font-semibold">Creá tu primera automatización</h2>
+          <p className="max-w-md text-[16px] text-[var(--text-secondary)]">Ejemplo: alguien comenta «GUÍA» en tu reel y le llega la guía por mensaje, sola.</p>
+          <Boton variante="primario" onClick={onNuevo} className="!h-12 !px-6 !text-[16px]">＋ Empezar</Boton>
+        </div>
+      ) : grupos.map((g) => {
+        if (g.carpeta === null && g.items.length === 0) return null;
+        const abierta = g.carpeta === null || !cerradas.has(g.carpeta);
+        return (
+          <section key={g.carpeta ?? '__sin'}>
+            {g.carpeta !== null && (
+              <div className="mb-2 flex items-center gap-2">
+                <button type="button" onClick={() => alternar(g.carpeta!)} aria-expanded={abierta}
+                  className="ui-foco flex items-center gap-2 rounded-xl px-1 py-1 text-[18px] font-semibold text-[var(--text-primary)]">
+                  <span aria-hidden>{abierta ? '📂' : '📁'}</span>{g.carpeta}
+                  <span className="text-[15px] font-normal text-[var(--text-muted)]">({g.items.length})</span>
+                </button>
+                {g.items.length === 0 && vacias.includes(g.carpeta) && (
+                  <button type="button" onClick={() => borrarCarpetaVacia(g.carpeta!)} className="ui-foco text-[14px] text-[var(--text-muted)] underline">Quitar carpeta</button>
+                )}
+              </div>
+            )}
+            {g.carpeta !== null && carpetas.length > 0 && g.items.length === 0 && abierta && (
+              <p className="tarjeta px-5 py-4 text-[15px] text-[var(--text-muted)]">Carpeta vacía. Para meter una automatización, tocá ⋯ y «Mover a carpeta».</p>
+            )}
+            {g.carpeta === null && carpetas.length > 0 && <h3 className="mb-2 px-1 text-[18px] font-semibold">Sin carpeta</h3>}
+            {abierta && (
+              <div className="space-y-3">
+                {g.items.map((fl) => (
+                  <FilaFacil key={fl.id} fl={fl} carpetas={carpetas}
+                    onAbrir={() => navegar(`/flujos/${fl.id}`)} onProbar={() => navegar(`/flujos/${fl.id}?probar=1`)}
+                    onActivo={(v) => cambiarActivo(fl, v)} onDuplicar={() => duplicar(fl)} onBorrar={() => borrar(fl)}
+                    onMover={(c) => mover(fl, c)} onNuevaCarpeta={() => { setNombre(''); setNuevaCarpeta({ para: fl }); }} />
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      <Dialogo abierto={!!nuevaCarpeta} onCerrar={() => setNuevaCarpeta(null)} titulo="Nueva carpeta" ancho={420}
+        pie={<>
+          <Boton variante="fantasma" onClick={() => setNuevaCarpeta(null)}>Cancelar</Boton>
+          <Boton variante="primario" onClick={() => { void crearCarpeta(); }} disabled={!nombre.trim()}>Crear</Boton>
+        </>}>
+        <Entrada value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej.: Lanzamiento, Reels, Ventas"
+          onKeyDown={(e) => { if (e.key === 'Enter') void crearCarpeta(); }} aria-label="Nombre de la carpeta" className="!h-12 !text-[16px]" />
+      </Dialogo>
+    </div>
+  );
+}
+
+function FilaFacil({ fl, carpetas, onAbrir, onProbar, onActivo, onDuplicar, onBorrar, onMover, onNuevaCarpeta }: {
+  fl: any; carpetas: string[]; onAbrir: () => void; onProbar: () => void; onActivo: (v: boolean) => void;
+  onDuplicar: () => void; onBorrar: () => void; onMover: (c: string | null) => void; onNuevaCarpeta: () => void;
+}) {
+  const [seguro, setSeguro] = useState(false);
+  const fallo = Number(fl.errores_7d) > 0;
+  return (
+    <div className="tarjeta flex items-center gap-4 px-5 py-4 hover:shadow-md" role="button" tabIndex={0} onClick={onAbrir}
+      onKeyDown={(e) => { if (e.key === 'Enter') onAbrir(); }} style={{ cursor: 'pointer' }}>
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-[22px]"
+        style={{ background: fl.activo ? 'color-mix(in srgb, var(--accion) 14%, transparent)' : 'var(--page-plane)' }} aria-hidden>⚡</span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[18px] font-semibold text-[var(--text-primary)]">{fl.nombre}</div>
+        <div className="mt-0.5 truncate text-[15px] text-[var(--text-secondary)]">{fallo ? '⚠️ Tuvo un problema, abrila para revisar' : cuando(fl)}</div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        {fl.disparo !== 'manual' && (
+          <Interruptor activo={fl.activo} onCambiar={onActivo}
+            etiqueta={<span className="hidden text-[15px] font-medium sm:inline">{fl.activo ? 'Encendida' : 'Apagada'}</span>} />
+        )}
+        <Menu alinear="derecha" ancho={240} disparador={({ alternar, ref, abierto }) => (
+          <button ref={ref} type="button" onClick={alternar} aria-label="Más opciones" aria-expanded={abierto}
+            className="ui-foco flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--page-plane)]">
+            <Icono nombre="puntos" tam={22} />
+          </button>
+        )}>
+          <ItemMenu icono="✏️" onClick={onAbrir}>Editar</ItemMenu>
+          <ItemMenu icono="▷" onClick={onProbar}>Probar</ItemMenu>
+          <SeparadorMenu />
+          {carpetas.filter((c) => c !== fl.carpeta).map((c) => (
+            <ItemMenu key={c} icono="📁" onClick={() => onMover(c)}>Mover a «{c}»</ItemMenu>
+          ))}
+          {fl.carpeta && <ItemMenu icono="↩︎" onClick={() => onMover(null)}>Sacar de la carpeta</ItemMenu>}
+          <ItemMenu icono="＋" onClick={onNuevaCarpeta}>Mover a una carpeta nueva</ItemMenu>
+          <SeparadorMenu />
+          <ItemMenu icono="⧉" onClick={onDuplicar}>Duplicar</ItemMenu>
+          <ItemMenu icono="🗑" peligro cerrarAlTocar={seguro} onClick={() => { if (seguro) onBorrar(); else setSeguro(true); }}>
+            {seguro ? '¿Seguro? Tocá de nuevo' : 'Borrar'}
+          </ItemMenu>
+        </Menu>
+      </div>
     </div>
   );
 }
