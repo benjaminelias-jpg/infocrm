@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EN_KUNFUPAY } from '../../modo';
+import { EN_KUNFUPAY, REPLICA_KUNFUPAY } from '../../modo';
 import { portadaMock } from './portadaMock';
 
 // Portada 9:16 de un reel, carrusel o historia. El creador reconoce sus
@@ -29,14 +29,14 @@ function IconoTipo({ tipo, tam }: { tipo?: string | null; tam: number }) {
 
 export default function Portada({ url, tipo, embudo, tam = 'sm', className = '', titulo }: {
   url?: string | null; tipo?: string | null; embudo?: string | null; tam?: keyof typeof TAMANOS; className?: string;
-  /** Con título, dentro de Kunfupay se inventa una portada (mock-up) si no hay imagen. */
+  /** Con título, en la demo de Kunfupay se inventa una portada (mock-up) si no hay imagen; en producción nunca. */
   titulo?: string | null;
 }) {
   const [falla, setFalla] = useState(false);
   const base = TAMANOS[tam];
   // Dentro de Kunfupay (modo fácil) las portadas van más grandes: se reconocen de un vistazo.
   const t = EN_KUNFUPAY ? { w: Math.round(base.w * 1.5), h: Math.round(base.h * 1.5), icono: base.icono } : base;
-  const mock = EN_KUNFUPAY && titulo ? portadaMock(titulo, tipo) : null;
+  const mock = REPLICA_KUNFUPAY && titulo ? portadaMock(titulo, tipo) : null;
   const src = url && !falla ? url : mock;
   const color = COLOR_EMBUDO[embudo ?? ''] ?? 'var(--text-muted)';
   return (

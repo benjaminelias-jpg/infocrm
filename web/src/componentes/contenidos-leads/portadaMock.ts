@@ -1,10 +1,10 @@
-import { EN_KUNFUPAY } from '../../modo';
+import { REPLICA_KUNFUPAY } from '../../modo';
 
 // Portadas de mentira (mock-up) para publicaciones sin imagen: parecen la tapa
 // de un reel, un carrusel, una historia o un post de Instagram, con el gancho
 // del título en grande. Son SVG generados al vuelo (no pesan ni se descargan)
-// y siempre salen iguales para el mismo título. Solo dentro de Kunfupay: ahí
-// la demo tiene que verse llena; en la app propia se ve el ícono del tipo.
+// y siempre salen iguales para el mismo título. Solo en la demo de Kunfupay: ahí
+// tiene que verse llena. En producción nunca se inventa una portada: se ve el ícono del tipo.
 
 const PALETAS: Array<[string, string, string]> = [
   // [color 1, color 2, color del resaltado]
@@ -196,5 +196,5 @@ export function portadaMock(titulo: string, tipo?: string | null): string {
 export function miniaturaDe(c: { thumbnail_url?: string | null; titulo?: string | null; tipo?: string | null } | null | undefined): string | null {
   if (!c) return null;
   if (c.thumbnail_url) return c.thumbnail_url;
-  return EN_KUNFUPAY && c.titulo ? portadaMock(c.titulo, c.tipo) : null;
+  return REPLICA_KUNFUPAY && c.titulo ? portadaMock(c.titulo, c.tipo) : null;
 }
