@@ -46,7 +46,7 @@ export async function verificarEmbedToken(token: string): Promise<VendedorKunfup
   try {
     res = await fetch(`${c.apiBase}/public/embed/verify`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-client-id': c.clientId, 'x-client-secret': c.clientSecret },
+      headers: { 'content-type': 'application/json', 'x-client-id': c.clientId, 'x-client-secret': c.clientSecret, 'x-kunfupay-embed-token': token },
       body: JSON.stringify({ token }),
       signal: AbortSignal.timeout(10_000),
     });

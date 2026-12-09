@@ -8,8 +8,9 @@
 //
 // Solo se aceptan mensajes de los orígenes permitidos (VITE_KUNFUPAY_HOST_ORIGINS).
 
+declare const process: any;
 const env = (import.meta as any).env ?? {};
-const ORIGENES: string[] = String(env.VITE_KUNFUPAY_HOST_ORIGINS ?? 'https://business.kunfupay.com,http://localhost:3000')
+const ORIGENES: string[] = String(env.VITE_KUNFUPAY_HOST_ORIGINS ?? (typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_KUNFUPAY_HOST_ORIGINS : undefined) ?? 'https://business.kunfupay.com,http://localhost:3000')
   .split(',').map((o: string) => o.trim()).filter(Boolean);
 
 let origenPanel = '*';

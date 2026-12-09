@@ -480,6 +480,8 @@ export default function App() {
     <Enrutador basename={BASE}>
       <Routes>
         <Route path="/login" element={EN_KUNFUPAY ? <AccesoKunfupay /> : <Login />} />
+        {/* redirectUri de la KunfuApp: https://<host>/embed?embed_token=…&kunfupay_theme=… */}
+        <Route path="/embed" element={EN_KUNFUPAY ? <AccesoKunfupay /> : <Navigate to="/" replace />} />
         {SOLO_MANYCHAT ? (
           <Route path="/" element={<Navigate to="/chat" replace />} />
         ) : (
