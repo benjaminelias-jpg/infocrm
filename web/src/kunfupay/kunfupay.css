@@ -58,7 +58,7 @@ html.kfp .tarjeta { border-radius: 20px; border-color: var(--border-hairline); }
 
 /* Alto disponible: la fila de pestañas (y, en la demo, la barra y los márgenes del panel) no cuentan. */
 html.kfp .kfp-crm { --alto-arriba: calc(var(--alto-replica) + 53px); }
-html.kfp .kfp-pestanas { height: 53px; } /* igual que Auto DM (panel-header.tsx: h-[53px]) */
+html.kfp .kfp-pestanas { height: 53px; flex-shrink: 0; } /* igual que Auto DM (panel-header.tsx: h-[53px]) */
 @media (max-width: 900px) { html.kfp { --kfp-gutter: 12px; } }
 
 /* Demo con la réplica del panel: la app vive en una caja con su propio scroll,

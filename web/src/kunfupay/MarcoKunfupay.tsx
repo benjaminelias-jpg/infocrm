@@ -35,7 +35,7 @@ export default function MarcoKunfupay({ destinos, ruta, noLeidos, onBuscar, chil
 
   const app = (
     <div className="kfp-crm flex min-h-0 flex-1 flex-col" style={{ background: 'var(--page-plane)' }}>
-      <div className="kfp-pestanas sticky top-0 z-30 flex items-stretch gap-2 border-b border-[var(--border-hairline)] px-[var(--kfp-gutter)]" style={{ background: 'var(--page-plane)' }}>
+      <div className="kfp-pestanas sticky top-0 z-30 flex shrink-0 items-stretch gap-2 border-b border-[var(--border-hairline)] px-[var(--kfp-gutter)]" style={{ background: 'var(--page-plane)' }}>
         <nav aria-label="Secciones del CRM" className="mx-auto w-full min-w-0 max-w-[1030px] flex-1">
           <ul ref={lista} className="sin-barra flex h-full gap-1 overflow-x-auto">
             {destinos.map((d) => {
