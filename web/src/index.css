@@ -278,3 +278,10 @@ input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appe
   .ui-aparecer, .ui-subir, .ui-fundido, .ui-esqueleto { animation: none; }
   .ui-desplegable { transition: none; }
 }
+
+/* Asistente del disparador: cada paso entra deslizándose (adelante desde la derecha, atrás desde la izquierda). */
+@keyframes paso-der { from { opacity: 0; transform: translateX(26px); } to { opacity: 1; transform: none; } }
+@keyframes paso-izq { from { opacity: 0; transform: translateX(-26px); } to { opacity: 1; transform: none; } }
+.paso-der { animation: paso-der .24s cubic-bezier(.2,.7,.2,1); }
+.paso-izq { animation: paso-izq .24s cubic-bezier(.2,.7,.2,1); }
+@media (prefers-reduced-motion: reduce) { .paso-der, .paso-izq { animation: none; } }

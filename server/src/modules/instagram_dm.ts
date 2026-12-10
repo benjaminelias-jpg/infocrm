@@ -210,9 +210,21 @@ export function pausa(n: Paso | undefined): boolean {
   return PAUSAN.has(n.tipo);
 }
 
+/** Botones de un `mensaje` que siguen el flujo (los de link solo abren una página). */
+export function botonesFlujo(n: Paso | undefined | null): any[] {
+  return (Array.isArray(n?.botones) ? n!.botones : []).filter((b: any) => !esBotonLink(b));
+}
+/** Un botón es de link si tiene `url` (aunque todavía esté vacío). */
+export const esBotonLink = (b: any) => typeof b?.url === 'string';
+const URL_VALIDA = /^https?:\/\/\S+$/i;
+/** Botones de link (abren una página; no siguen el flujo). */
+export function botonesLink(n: Paso | undefined | null): any[] {
+  return (Array.isArray(n?.botones) ? n!.botones : []).filter(esBotonLink);
+}
+
 /** Un `mensaje` que espera algo del lead (tocar un botón o escribir). */
 function mensajeEspera(n: Paso): boolean {
-  return (Array.isArray(n.botones) && n.botones.length > 0) || n.espera === 'respuesta';
+  return botonesFlujo(n).length > 0 || n.espera === 'respuesta';
 }
 
 export const ETIQUETA_PASO: Record<string, string> = {
@@ -226,7 +238,13 @@ export const ETIQUETA_PASO: Record<string, string> = {
 
 /** Tipos de bloque de un `mensaje` y de acción de un nodo `acciones`. */
 export const TIPOS_BLOQUE = ['texto', 'imagen', 'archivo', 'audio', 'video', 'enlace', 'retraso', 'calendario'] as const;
-export const TIPOS_ACCION = ['etiquetar', 'quitar_etiqueta', 'campo', 'borrar_campo', 'sumar', 'asignar', 'notificar', 'webhook', 'mover_etapa'] as const;
+export const TIPOS_ACCION = [
+  'etiquetar', 'quitar_etiqueta', 'campo', 'borrar_campo', 'sumar', 'asignar', 'notificar', 'webhook', 'mover_etapa',
+  'nota', 'iniciar_flujo', 'detener_flujo',
+] as const;
+/** Con un botón de link, Instagram manda una plantilla de botones: hasta 3 y texto de hasta 640. */
+export const MAX_BOTONES_LINK = 3;
+export const MAX_TEXTO_PLANTILLA = 640;
 const MAX_BLOQUES = 10;
 const MAX_ACCIONES = 20;
 const ADJUNTO_BLOQUE: Record<string, string> = { imagen: 'image', archivo: 'file', audio: 'audio', video: 'video' };
@@ -234,9 +252,9 @@ const ADJUNTO_BLOQUE: Record<string, string> = { imagen: 'image', archivo: 'file
 /** Ids a los que apunta un paso. */
 export function salidas(n: Paso): Array<string | null | undefined> {
   if (n.tipo === 'mensaje') {
-    const botones = Array.isArray(n.botones) ? n.botones : [];
+    const botones = botonesFlujo(n);
     const sin = mensajeEspera(n) && n.limite_min ? [n.siguiente_sin_respuesta] : [];
-    if (botones.length) return [...botones.map((b: any) => b.siguiente), ...sin];
+    if (botones.length) return [...botones.map((b: any) => b.siguiente), ...botones.map((b: any) => b.acciones).filter(Boolean), ...sin];
     return [n.siguiente, ...sin, ...(Array.isArray(n.tambien) ? n.tambien : [])];
   }
   const sin = (n.tipo === 'pregunta' || n.tipo === 'esperar_respuesta' || n.tipo === 'esperar_agenda') && n.limite_min ? [n.siguiente_sin_respuesta] : [];
@@ -415,25 +433,31 @@ export function normalizarFlujo(pasos: any): Paso[] {
     } else if (m.tipo === 'mensaje') {
       const titulo = String(m.titulo ?? '').trim().slice(0, 40);
       if (titulo) m.titulo = titulo; else delete m.titulo;
+      const apT = String(m.apertura_texto ?? '').trim().slice(0, MAX_TEXTO_DM);
+      if (apT) m.apertura_texto = apT; else delete m.apertura_texto;
+      const apB = String(m.apertura_boton ?? '').trim().slice(0, MAX_TITULO_BOTON);
+      if (apB) m.apertura_boton = apB; else delete m.apertura_boton;
       m.bloques = (Array.isArray(m.bloques) ? m.bloques : [])
         .filter((b: any) => b && typeof b === 'object' && (TIPOS_BLOQUE as readonly string[]).includes(b.tipo))
         .slice(0, MAX_BLOQUES)
         .map((b: any, j: number) => normalizarBloque(b, `${m.id}b${j}`));
       const botones = (Array.isArray(m.botones) ? m.botones : []).slice(0, MAX_BOTONES).map((b: any, j: number) => {
-        const out: any = {
-          id: String(b?.id ?? `${m.id}o${j}`),
-          titulo: String(b?.titulo ?? '').slice(0, MAX_TITULO_BOTON),
-          siguiente: ok(b?.siguiente),
-        };
+        const id = String(b?.id ?? `${m.id}o${j}`);
+        const titulo = String(b?.titulo ?? '').slice(0, MAX_TITULO_BOTON);
+        // Botón de link: abre la página, no sigue el flujo (sin flecha ni acciones).
+        if (typeof b?.url === 'string') return { id, titulo, url: b.url.trim().slice(0, 1000), siguiente: null };
+        const out: any = { id, titulo, siguiente: ok(b?.siguiente) };
+        const acciones = ok(b?.acciones);
+        if (acciones) out.acciones = acciones;
         const campo = String(b?.campo ?? '').trim().slice(0, 40);
         if (campo) { out.campo = campo; out.valor = String(b?.valor ?? '').slice(0, 500); }
         return out;
       });
-      if (botones.length) {
-        m.botones = botones;
+      const conFlujo = botones.some((b: any) => !esBotonLink(b));
+      if (!botones.length) delete m.botones; else m.botones = botones;
+      if (conFlujo) {
         delete m.siguiente; delete m.espera; delete m.guardar_en; delete m.tambien;
       } else {
-        delete m.botones;
         m.siguiente = ok(m.siguiente);
         if (m.espera === 'respuesta') {
           const g = String(m.guardar_en ?? '').trim().slice(0, 50);
@@ -470,7 +494,7 @@ export function normalizarFlujo(pasos: any): Paso[] {
       else { delete m.limite_min; delete m.siguiente_sin_respuesta; }
     } else if (m.tipo === 'mensaje') { delete m.limite_min; delete m.siguiente_sin_respuesta; }
     // «Y también»: otros pasos que arrancan desde acá además del siguiente.
-    if (m.tipo === 'pregunta' || m.tipo === 'condicion' || (m.tipo === 'mensaje' && m.botones?.length)) delete m.tambien;
+    if (m.tipo === 'pregunta' || m.tipo === 'condicion' || (m.tipo === 'mensaje' && botonesFlujo(m).length)) delete m.tambien;
     else {
       const t = [...new Set((Array.isArray(m.tambien) ? m.tambien : []).map(ok).filter(Boolean) as string[])]
         .filter((x) => x !== m.siguiente).slice(0, 10);
@@ -532,13 +556,31 @@ export const PRIMER_MENSAJE = 'Primer mensaje: tiene que ser un texto con botone
 export const ETIQUETA_ACCION: Record<string, string> = {
   etiquetar: 'Poner etiqueta', quitar_etiqueta: 'Quitar etiqueta', campo: 'Guardar campo', borrar_campo: 'Borrar campo',
   sumar: 'Sumar puntos', asignar: 'Asignar al equipo', notificar: 'Avisar al equipo', webhook: 'Avisar a otra app', mover_etapa: 'Mover de etapa',
+  nota: 'Agregar nota', iniciar_flujo: 'Iniciar otra automatización', detener_flujo: 'Sacar de automatizaciones',
 };
+
+/** Modos de «Establecer campo de usuario». */
+export const MODOS_CAMPO = ['fijar', 'borrar', 'sumar', 'restar', 'hoy', 'respuesta', 'copiar'] as const;
+/** Campos del sistema (columnas del lead) que también se pueden establecer. */
+export const CAMPOS_SISTEMA: Record<string, string> = { '@nombre': 'Nombre', '@email': 'Email', '@telefono': 'Teléfono' };
 
 /** Qué le falta a una acción de un nodo `acciones` (null = está completa). */
 function faltaEnAccion(a: any): string | null {
   switch (a?.tipo) {
     case 'etiquetar': case 'quitar_etiqueta': return String(a.etiqueta ?? '').trim() ? null : 'escribí la etiqueta.';
-    case 'campo': case 'borrar_campo': return String(a.campo ?? '').trim() ? null : 'elegí el campo.';
+    case 'borrar_campo': return String(a.campo ?? '').trim() ? null : 'elegí el campo.';
+    case 'campo': {
+      if (!String(a.campo ?? '').trim()) return 'elegí el campo.';
+      const modo = a.modo ?? 'fijar';
+      if (modo === 'sumar' || modo === 'restar') {
+        const t = String(a.cantidad ?? '').trim();
+        if (!t || !Number.isFinite(Number(t.replace(',', '.')))) return 'poné cuánto sumar o restar.';
+      }
+      if (modo === 'copiar' && !String(a.desde ?? '').trim()) return 'elegí de qué campo copiar.';
+      return null;
+    }
+    case 'nota': return String(a.texto ?? '').trim() ? null : 'escribí la nota.';
+    case 'iniciar_flujo': return a.flujo_id ? null : 'elegí qué automatización iniciar.';
     case 'webhook': return /^https?:\/\//.test(String(a.url ?? '')) ? null : 'pegá una URL válida (https://…).';
     case 'mover_etapa': return a.etapa_slug || a.etapa_id ? null : 'elegí la etapa.';
     default: return null;
@@ -565,6 +607,76 @@ function primerosQueMandan(mapa: Map<string, Paso>, desde?: string | null): stri
     pila.push(...salidas(n));
   }
   return out;
+}
+
+/** ¿Este mensaje ya sirve de primer mensaje (un solo texto con botones)? */
+export function esMensajeDeApertura(p: Paso): boolean {
+  const bloques: any[] = Array.isArray(p.bloques) ? p.bloques : [];
+  return bloques.length === 1 && bloques[0]?.tipo === 'texto' && botonesFlujo(p).length >= 1 && !botonesLink(p).length;
+}
+
+export const APERTURA_TEXTO = '¡Hola {{nombre}}! 👋 Gracias por tu comentario. Tocá el botón y te lo mando por acá 👇';
+export const APERTURA_BOTON = '¡Sí, quiero!';
+export const PREFIJO_APERTURA = 'ap_';
+
+/** Cambia, en las salidas de un paso, la flecha que iba a `de` para que vaya a `a`. */
+function redirigir(n: Paso, de: string, a: string): Paso {
+  const m: Paso = { ...n };
+  const cambiar = (v: any) => (v === de ? a : v);
+  for (const k of ['siguiente', 'siguiente_si', 'siguiente_no', 'siguiente_sin_respuesta']) if (k in m) m[k] = cambiar(m[k]);
+  if (Array.isArray(m.tambien)) m.tambien = m.tambien.map(cambiar);
+  for (const k of ['opciones', 'ramas', 'botones']) {
+    if (Array.isArray(m[k])) m[k] = m[k].map((o: any) => ({ ...o, siguiente: cambiar(o?.siguiente) }));
+  }
+  return m;
+}
+
+/**
+ * Mensaje de apertura (como ManyChat). Si lo disparó un comentario, Instagram
+ * deja mandar UNA sola respuesta privada hasta que la persona contesta. Si el
+ * primer mensaje del flujo no es un texto con botones (tiene imágenes, audios,
+ * varios textos…), antes va solo un texto con un botón; al tocarlo, se manda
+ * el mensaje completo. Devuelve el grafo con ese paso agregado (id «ap_<id>»).
+ */
+export function conApertura(nodos: Paso[]): Paso[] {
+  const inicio = nodos.find((n) => n.tipo === 'inicio');
+  if (!inicio?.siguiente) return nodos;
+  const mapa = new Map(nodos.map((n) => [n.id, n]));
+  // Pasos entre el disparador y el primer mensaje (acciones, condiciones, esperas…).
+  const antes = new Set<string>([inicio.id]);
+  const vistos = new Set<string>();
+  const pila: Array<string | null | undefined> = [inicio.siguiente];
+  const primeros: string[] = [];
+  while (pila.length) {
+    const id = pila.pop();
+    if (!id || vistos.has(id)) continue;
+    vistos.add(id);
+    const n = mapa.get(id);
+    if (!n) continue;
+    if (MANDAN_MENSAJE.has(n.tipo)) { primeros.push(id); continue; }
+    if (n.tipo === 'esperar_respuesta') continue;
+    antes.add(id);
+    pila.push(...salidas(n));
+  }
+  const abrir = primeros.map((id) => mapa.get(id)!).filter((p) => p.tipo === 'mensaje' && !esMensajeDeApertura(p));
+  if (!abrir.length) return nodos;
+  let out = nodos.slice();
+  for (const p of abrir) {
+    const ap = PREFIJO_APERTURA + p.id;
+    out = out.map((n) => (antes.has(n.id) ? redirigir(n, p.id, ap) : n));
+    out.push({
+      id: ap, tipo: 'mensaje', apertura_de: p.id,
+      bloques: [{ id: `${ap}b0`, tipo: 'texto', texto: String(p.apertura_texto ?? '').trim() || APERTURA_TEXTO }],
+      botones: [{ id: 'abrir', titulo: (String(p.apertura_boton ?? '').trim() || APERTURA_BOTON).slice(0, MAX_TITULO_BOTON), siguiente: p.id }],
+    });
+  }
+  return out;
+}
+
+/** El grafo con el que corre un flujo: con apertura si arrancó por un comentario. */
+function grafoParaCorrer(pasos: any, comentario: boolean): Paso[] {
+  const nodos = normalizarFlujo(pasos ?? []);
+  return comentario ? conApertura(nodos) : nodos;
 }
 
 export function validarFlujoDetallado(
@@ -642,7 +754,17 @@ export function validarFlujoDetallado(
             if (!b.calendario_id && !/^https?:\/\/\S+/i.test(String(b.url ?? ''))) mal(`elegí tu calendario o pegá el link en el bloque ${n}.`);
           }
         });
-        botones.forEach((o, j) => { if (!String(o.titulo ?? '').trim()) mal(`el botón ${j + 1} no tiene texto.`); });
+        botones.forEach((o, j) => {
+          if (!String(o.titulo ?? '').trim()) mal(`el botón ${j + 1} no tiene texto.`);
+          if (esBotonLink(o) && !URL_VALIDA.test(String(o.url).trim())) mal(`el botón ${j + 1} necesita un link válido (https://…).`);
+        });
+        if (botonesLink(p).length) {
+          if (botones.length > MAX_BOTONES_LINK) mal(`con un botón de link van hasta ${MAX_BOTONES_LINK} botones (límite de Instagram).`);
+          const ultimo = bloques[bloques.length - 1];
+          if (ultimo?.tipo === 'texto' && String(ultimo.texto ?? '').length > MAX_TEXTO_PLANTILLA) {
+            mal(`con un botón de link, el último texto va hasta ${MAX_TEXTO_PLANTILLA} caracteres (límite de Instagram).`);
+          }
+        }
         if (botones.length && bloques.length && bloques[bloques.length - 1].tipo !== 'texto') {
           mal('los botones van debajo de un texto: el último bloque tiene que ser un texto.');
         }
@@ -659,15 +781,13 @@ export function validarFlujoDetallado(
       }
     }
   }
-  // Regla del primer mensaje: Instagram solo deja seguir escribiendo cuando la persona toca un botón.
-  // (No aplica a un seguimiento puesto a mano desde el Chat: esa conversación ya está abierta.)
+  // Primer mensaje: si arranca por un comentario y no es un texto con botones, va
+  // solo un mensaje de apertura antes (conApertura). Acá solo se revisa ese texto.
   for (const id of opts.disparo === 'manual' ? [] : primerosQueMandan(mapa, inicio?.siguiente)) {
     const p = mapa.get(id)!;
-    if (p.tipo !== 'mensaje') continue;
-    const bloques: any[] = Array.isArray(p.bloques) ? p.bloques : [];
-    const botones: any[] = Array.isArray(p.botones) ? p.botones : [];
-    if (!(bloques.length === 1 && bloques[0].tipo === 'texto' && botones.length >= 1)) {
-      problemas.push({ nodo: p.id, texto: PRIMER_MENSAJE });
+    if (p.tipo !== 'mensaje' || esMensajeDeApertura(p)) continue;
+    if (String(p.apertura_texto ?? '').length > MAX_TEXTO_DM) {
+      problemas.push({ nodo: p.id, texto: `Enviar mensaje: el mensaje de apertura pasa de ${MAX_TEXTO_DM} caracteres.` });
     }
   }
   if (hayCirculoSinPausa(mapa, alcanzables)) {
@@ -725,8 +845,10 @@ export function advertenciasFlujo(nodos: Paso[]): Array<{ nodo: string | null; t
  * Prueba de lo que se ve en la pizarra, SIN guardar: recorre los pasos en
  * memoria (no crea ni activa el automensaje, no manda nada, no toca leads).
  */
-export async function simularPasos(cuentaId: string, pasos: any[], ctx: Omit<ContextoFlujo, 'simular'> = {}, nombre = 'Prueba') {
-  const nodos = normalizarFlujo(pasos ?? []);
+export async function simularPasos(cuentaId: string, pasos: any[], ctx: Omit<ContextoFlujo, 'simular'> & { disparo?: string } = {}, nombre = 'Prueba') {
+  const { disparo, ...resto } = ctx;
+  ctx = resto;
+  const nodos = grafoParaCorrer(pasos, disparo === 'comentario');
   const c: Corrida = {
     cuentaId, flujo: { id: null, nombre }, grafo: new Map(nodos.map((n) => [n.id, n])), ejecucionId: null,
     ctx: { ...ctx, simular: true },
@@ -801,6 +923,8 @@ export async function contadoresLead(cuentaId: string, leadId: string): Promise<
 
 /** {{contador.recursos}} etc. (async: necesita la historia del lead). */
 async function rellenarContadores(texto: string, c: Corrida): Promise<string> {
+  // {{ultima_respuesta}}: lo último que escribió el lead (o lo que disparó el flujo).
+  texto = texto.replace(/\{\{\s*ultima_respuesta\s*\}\}/gi, () => String(c.ctx.texto ?? '').trim() || (c.ctx.simular ? '[última respuesta]' : ''));
   if (!/\{\{\s*contador\./i.test(texto)) return texto;
   const n = c.ctx.leadId && !c.ctx.simular ? await contadoresLead(c.cuentaId, c.ctx.leadId) : null;
   return texto.replace(/\{\{\s*contador\.([a-z_]+)\s*\}\}/gi, (_m, k) => (n ? String(n[k.toLowerCase()] ?? 0) : `[${k}]`));
@@ -871,6 +995,10 @@ export function describirCondicion(p: Paso): string {
       if (p.operador === 'falso') return `¿«${p.campo_nombre}» es falso?`;
       if (p.operador === 'vacio') return `¿«${p.campo_nombre}» está vacío?`;
       if (p.operador === 'distinto') return `¿«${p.campo_nombre}» no es «${p.valor}»?`;
+      if (p.operador === 'antes') return `¿«${p.campo_nombre}» es antes de ${String(p.valor ?? '').trim() || 'hoy'}?`;
+      if (p.operador === 'despues') return `¿«${p.campo_nombre}» es después de ${String(p.valor ?? '').trim() || 'hoy'}?`;
+      if (p.operador === 'hace_mas') return `¿«${p.campo_nombre}» fue hace más de ${Number(p.valor) || 0} días?`;
+      if (p.operador === 'hace_menos') return `¿«${p.campo_nombre}» fue hace menos de ${Number(p.valor) || 0} días?`;
       return OPS[p.operador] ? `¿«${p.campo_nombre}» ${OPS[p.operador]} ${Number(p.valor) || 0}?` : p.operador === 'igual' ? `¿«${p.campo_nombre}» es «${p.valor}»?` : p.operador === 'contiene' ? `¿«${p.campo_nombre}» dice «${p.valor}»?` : `¿Ya tenemos «${p.campo_nombre}»?`;
     case 'horario': return `¿Es horario de atención (${p.desde ?? '09:00'}–${p.hasta ?? '18:00'})?`;
     default: return '¿Se cumple la condición?';
@@ -905,6 +1033,8 @@ export interface ContextoFlujo {
   manual?: boolean;
   /** Quién lo puso (usuario del equipo). */
   puestoPor?: string | null;
+  /** Cuántas automatizaciones arriba la iniciaron («Iniciar otra automatización»). */
+  nivel?: number;
 }
 
 interface Corrida {
@@ -926,6 +1056,7 @@ interface Corrida {
 }
 
 const MAX_ENVIOS_POR_CORRIDA = 15; // tope anti-spam por ejecución
+const MAX_NIVEL_FLUJOS = 3;         // «Iniciar otra automatización»: hasta 3 encadenadas
 const ENVIAN = new Set(['enviar_dm', 'entregar_recurso', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'mensaje']);
 /** Tope de segundos de espera «en línea» (retrasos y pausas cortas) por corrida: no colgar el servidor. */
 const TOPE_ESPERA_SEG = 30;
@@ -967,6 +1098,19 @@ async function evaluarCondicion(c: Corrida, p: Paso): Promise<boolean> {
     case 'sigue': return lead.ig_user_id ? (await sigueALaCuenta(c.cuentaId, String(lead.ig_user_id))) === true : false;
     case 'campo': {
       const v = String((lead.campos ?? {})[String(p.campo_nombre ?? '').trim()] ?? '');
+      // Fechas (YYYY-MM-DD): antes/después de una fecha (u «hoy»), hace más/menos de N días.
+      if (['antes', 'despues', 'hace_mas', 'hace_menos'].includes(String(p.operador))) {
+        const fecha = v.trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
+        const hoy = await fechaCuenta(c.cuentaId);
+        if (p.operador === 'antes' || p.operador === 'despues') {
+          const ref = String(p.valor ?? '').trim().toLowerCase() === 'hoy' || !String(p.valor ?? '').trim() ? hoy : String(p.valor).trim().slice(0, 10);
+          return p.operador === 'antes' ? fecha < ref : fecha > ref;
+        }
+        const dias = Math.round((Date.parse(`${hoy}T00:00:00Z`) - Date.parse(`${fecha}T00:00:00Z`)) / 86_400_000);
+        const n = Number(p.valor) || 0;
+        return p.operador === 'hace_mas' ? dias > n : dias < n;
+      }
       if (['mayor_igual', 'menor_igual', 'mayor', 'menor'].includes(String(p.operador))) {
         const num = Number(String(v).replace(',', '.'));
         return Number.isFinite(num) && v.trim() !== '' && comparar(num, String(p.operador), Number(p.valor) || 0);
@@ -1138,6 +1282,103 @@ async function guardarCampo(c: Corrida, campo: string, valor: string) {
     [c.ctx.leadId, campo.slice(0, 40), valor.slice(0, 500), c.cuentaId]);
 }
 
+/** Fecha YYYY-MM-DD en la zona horaria de la cuenta (con días de más o de menos). */
+export async function fechaCuenta(cuentaId: string, dias = 0, ahora = new Date()): Promise<string> {
+  const cta = await queryOne(`SELECT zona_horaria FROM cuentas WHERE id = $1`, [cuentaId]).catch(() => null);
+  return fechaEnZona(cta?.zona_horaria || 'UTC', dias, ahora);
+}
+export function fechaEnZona(zona: string, dias = 0, ahora = new Date()): string {
+  let hoy: string;
+  try { hoy = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ahora); }
+  catch { hoy = ahora.toISOString().slice(0, 10); }
+  if (!dias) return hoy;
+  const d = new Date(`${hoy}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Math.trunc(dias));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * «Establecer campo de usuario» (como ManyChat): fijar un valor (con
+ * variables), borrarlo, sumar/restar, la fecha de hoy (± días), lo último que
+ * escribió o copiar otro campo. Los campos «@nombre», «@email» y «@telefono»
+ * son los datos del contacto.
+ */
+async function establecerCampo(c: Corrida, p: Paso) {
+  const sim = !!c.ctx.simular;
+  const leadId = c.ctx.leadId;
+  const campo = String(p.campo ?? '').trim().slice(0, 40);
+  if (!campo) { anotar(c, 'campo', '⚠ Falta elegir el campo: lo salteo'); return; }
+  const modo = (MODOS_CAMPO as readonly string[]).includes(p.modo) ? String(p.modo) : 'fijar';
+  const prueba = sim ? ' (prueba)' : '';
+  const sistema = CAMPOS_SISTEMA[campo.toLowerCase()];
+  const nombre = sistema ?? campo;
+  const lead = await cargarLead(c.cuentaId, leadId);
+
+  if (modo === 'borrar') {
+    if (!sim && leadId) {
+      if (sistema) {
+        const col = campo.toLowerCase().slice(1);
+        await pool.query(`UPDATE leads SET ${col} = NULL WHERE id = $1 AND cuenta_id = $2`, [leadId, c.cuentaId]);
+      } else {
+        await pool.query(`UPDATE leads SET campos = COALESCE(campos, '{}'::jsonb) - $2::text WHERE id = $1 AND cuenta_id = $3`, [leadId, campo, c.cuentaId]);
+      }
+    }
+    anotar(c, 'campo', `🗑️ Borrar «${nombre}»${prueba}`);
+    return;
+  }
+
+  if (modo === 'sumar' || modo === 'restar') {
+    const cant = Number(String(p.cantidad ?? '').replace(',', '.')) || 0;
+    const delta = modo === 'restar' ? -cant : cant;
+    if (sistema) { anotar(c, 'campo', `⚠ «${nombre}» no es un número: lo salteo`); return; }
+    let total: number | null = null;
+    if (!sim && leadId) {
+      const r = await queryOne<{ v: string }>(
+        `UPDATE leads SET campos = jsonb_set(COALESCE(campos, '{}'::jsonb), ARRAY[$2::text],
+                to_jsonb((COALESCE(NULLIF(replace(campos->>$2, ',', '.'), '')::numeric, 0) + $3)::text))
+          WHERE id = $1 AND cuenta_id = $4 RETURNING campos->>$2 AS v`, [leadId, campo, delta, c.cuentaId]).catch(() => null);
+      total = r ? Number(r.v) : null;
+    }
+    anotar(c, 'campo', `🗂️ «${nombre}» ${delta >= 0 ? '+' : '−'}${Math.abs(delta)}${total !== null ? ` (queda en ${total})` : prueba}`);
+    return;
+  }
+
+  let valor: string;
+  let mostrar: string | null = null;
+  if (modo === 'hoy') {
+    const dias = Math.trunc(Number(p.dias) || 0);
+    valor = await fechaCuenta(c.cuentaId, dias);
+    mostrar = dias ? `hoy ${dias > 0 ? '+' : '−'} ${Math.abs(dias)} ${Math.abs(dias) === 1 ? 'día' : 'días'}` : 'hoy';
+  } else if (modo === 'respuesta') {
+    valor = String(c.ctx.texto ?? '').trim();
+    if (!valor && sim) valor = 'respuesta de ejemplo';
+  } else if (modo === 'copiar') {
+    const desde = String(p.desde ?? '').trim();
+    const sis = CAMPOS_SISTEMA[desde.toLowerCase()];
+    valor = sis ? String(lead?.[desde.toLowerCase().slice(1)] ?? '') : String((lead?.campos ?? {})[desde] ?? '');
+    if (!valor && sim) valor = `[${sis ?? desde}]`;
+  } else {
+    valor = rellenar(await rellenarContadores(String(p.valor ?? ''), c), lead, sim);
+  }
+  valor = valor.slice(0, 500);
+
+  if (sistema) {
+    const col = campo.toLowerCase().slice(1);
+    let limpio: string | null = valor.trim();
+    if (col === 'email') limpio = (limpio.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0] ?? '').toLowerCase() || null;
+    else if (col === 'telefono') { const t = limpio.replace(/[^\d+]/g, ''); limpio = t.replace(/\D/g, '').length >= 7 ? t : null; }
+    else limpio = limpio.slice(0, 80) || null;
+    if (!limpio) { anotar(c, 'campo', `⚠ «${corto(valor, 30)}» no parece ${col === 'email' ? 'un email' : col === 'telefono' ? 'un teléfono' : 'un nombre'}: no lo guardé`); return; }
+    if (!sim && leadId) await pool.query(`UPDATE leads SET ${col} = $2 WHERE id = $1 AND cuenta_id = $3`, [leadId, limpio, c.cuentaId]);
+    anotar(c, 'campo', `🗂️ Guardar «${nombre}» = «${corto(limpio, 40)}»${prueba}`);
+    return;
+  }
+  await guardarCampo(c, campo, valor);
+  anotar(c, 'campo', mostrar
+    ? `🗂️ «${nombre}» = ${mostrar} (${valor})${prueba}`
+    : `🗂️ Guardar «${nombre}» = «${corto(mostrarValor(valor), 40)}»${prueba}`);
+}
+
 /** 'true'/'false' se leen como Verdadero/Falso en el historial. */
 function mostrarValor(v: string) {
   return v === 'true' ? 'Verdadero' : v === 'false' ? 'Falso' : v;
@@ -1225,11 +1466,48 @@ async function accion(c: Corrida, p: Paso) {
       return;
     }
     case 'campo': {
-      const campo = String(p.campo ?? '').trim().slice(0, 40);
-      if (!campo) { anotar(c, p.tipo, '⚠ Falta elegir el campo: lo salteo'); return; }
-      const valor = rellenar(String(p.valor ?? ''), await cargarLead(c.cuentaId, leadId), sim).slice(0, 500);
-      await guardarCampo(c, campo, valor);
-      anotar(c, p.tipo, `🗂️ Guardar «${campo}» = «${corto(mostrarValor(valor), 40)}»${sim ? ' (prueba)' : ''}`);
+      await establecerCampo(c, p);
+      return;
+    }
+    case 'nota': {
+      const lead = await cargarLead(c.cuentaId, leadId);
+      const texto = rellenar(await rellenarContadores(String(p.texto ?? ''), c), lead, sim).trim().slice(0, 2000);
+      if (!texto) { anotar(c, p.tipo, '⚠ Nota vacía: la salteo'); return; }
+      if (!sim && leadId) await pool.query(`INSERT INTO notas (cuenta_id, lead_id, cuerpo) VALUES ($1,$2,$3)`, [c.cuentaId, leadId, texto]);
+      anotar(c, p.tipo, `📝 Nota «${corto(texto, 50)}»${sim ? ' (prueba)' : ''}`);
+      return;
+    }
+    case 'iniciar_flujo': {
+      const id = String(p.flujo_id ?? '');
+      const otro = id ? await queryOne(`SELECT id, nombre FROM flujos WHERE cuenta_id = $1 AND id::text = $2`, [c.cuentaId, id]) : null;
+      if (!otro) { anotar(c, p.tipo, '⚠ Esa automatización ya no existe: lo salteo'); return; }
+      if (c.flujo?.id && String(c.flujo.id) === String(otro.id)) { anotar(c, p.tipo, '⚠ Una automatización no puede iniciarse a sí misma: lo salteo'); return; }
+      const nivel = (c.ctx.nivel ?? 0) + 1;
+      if (nivel > MAX_NIVEL_FLUJOS) { anotar(c, p.tipo, `⚠ Ya van ${MAX_NIVEL_FLUJOS} automatizaciones encadenadas: no inicio «${otro.nombre}»`); return; }
+      if (sim || !leadId) { anotar(c, p.tipo, `▶️ Iniciaría «${otro.nombre}» (prueba)`); return; }
+      const r: any = await ejecutarFlujo(c.cuentaId, otro.id, {
+        leadId, destinatarioIgId: c.ctx.destinatarioIgId, sinInstagram: c.ctx.sinInstagram, nivel,
+        manual: c.ctx.manual, puestoPor: c.ctx.puestoPor ?? null,
+      });
+      anotar(c, p.tipo, `▶️ Inició «${otro.nombre}»${r?.estado ? ` (${r.estado})` : ''}`, { flujo_id: otro.id, ejecucion: r?.ejecucionId ?? null });
+      return;
+    }
+    case 'detener_flujo': {
+      const id = String(p.flujo_id ?? '').trim();
+      let nombre = 'las demás automatizaciones';
+      if (id) {
+        const f = await queryOne(`SELECT nombre FROM flujos WHERE cuenta_id = $1 AND id::text = $2`, [c.cuentaId, id]);
+        nombre = f ? `«${f.nombre}»` : 'esa automatización';
+      }
+      if (sim || !leadId) { anotar(c, p.tipo, `⏹️ Sacaría al lead de ${nombre} (prueba)`); return; }
+      const r = await pool.query(
+        `UPDATE flujo_ejecuciones SET estado = 'cancelado', actualizado_en = now()
+          WHERE cuenta_id = $1 AND lead_id = $2 AND estado = 'esperando'
+            AND ($3::text = '' OR flujo_id::text = $3)
+            AND ($4::bigint IS NULL OR id <> $4)`,
+        [c.cuentaId, leadId, id, c.ejecucionId ?? null]);
+      const n = r.rowCount ?? 0;
+      anotar(c, p.tipo, `⏹️ Sacado de ${nombre}: ${n} ${n === 1 ? 'espera cortada' : 'esperas cortadas'}`);
       return;
     }
     case 'borrar_campo': {
@@ -1366,6 +1644,63 @@ async function aplicarBoton(c: Corrida, b: any) {
   anotar(c, 'campo', `🗂️ Guardar «${campo}» = «${corto(mostrarValor(valor), 40)}»${c.ctx.simular ? ' (prueba)' : ''}`);
 }
 
+/** Corre las acciones de un nodo `acciones` (cada una por separado: si una falla, siguen las otras). */
+async function correrAcciones(c: Corrida, p: Paso) {
+  for (const a of (Array.isArray(p.acciones) ? p.acciones : [])) {
+    try { await accion(c, { ...a, id: p.id }); }
+    catch (err: any) { c.fallos++; anotar(c, a.tipo, `⚠ Error: ${String(err?.message ?? err)}`, { ok: false }); }
+  }
+}
+
+/**
+ * Tocó un botón: guarda su campo (forma vieja) y corre lo conectado a su
+ * conector «⚡ acciones». Si es un nodo de acciones, sus acciones van ya mismo
+ * y lo que siga después queda como «Y también»; otro paso queda como «Y también».
+ */
+async function tocarBoton(c: Corrida, b: any) {
+  await aplicarBoton(c, b);
+  const destino = b?.acciones ? c.grafo.get(String(b.acciones)) : undefined;
+  if (!destino) return;
+  if (destino.tipo === 'acciones') {
+    await correrAcciones(c, destino);
+    if (destino.siguiente) c.ctx.cola = [destino.siguiente, ...(c.ctx.cola ?? [])];
+  } else {
+    c.ctx.cola = [destino.id, ...(c.ctx.cola ?? [])];
+  }
+}
+
+/**
+ * El mensaje de Instagram con botones: si hay alguno de link va una plantilla
+ * de botones (web_url + postback, hasta 3); si no, respuestas rápidas.
+ * `cuerpo` es cómo queda en el Chat: el texto y los botones entre corchetes.
+ */
+export function mensajeConBotones(texto: string, botones: any[], ejecucionId: number | string, nodoId: string) {
+  const payload = (o: any) => `fx:${ejecucionId}:${nodoId}:${o.id}`;
+  const titulo = (o: any) => String(o.titulo ?? '').slice(0, MAX_TITULO_BOTON);
+  const cuerpo = `${texto}\n${botones.map((o: any) => `[${esBotonLink(o) ? `🔗 ${o.titulo}` : o.titulo}]`).join(' ')}`;
+  if (botones.some(esBotonLink)) {
+    return {
+      cuerpo,
+      mensaje: {
+        attachment: {
+          type: 'template',
+          payload: {
+            template_type: 'button',
+            text: texto.slice(0, MAX_TEXTO_PLANTILLA),
+            buttons: botones.slice(0, MAX_BOTONES_LINK).map((o: any) => (esBotonLink(o)
+              ? { type: 'web_url', url: String(o.url).trim(), title: titulo(o) }
+              : { type: 'postback', title: titulo(o), payload: payload(o) })),
+          },
+        },
+      },
+    };
+  }
+  return {
+    cuerpo,
+    mensaje: { text: texto, quick_replies: botones.map((o: any) => ({ content_type: 'text', title: titulo(o), payload: payload(o) })) },
+  };
+}
+
 /**
  * Manda un nodo `mensaje`: cada bloque en orden (textos, archivos, enlaces,
  * retrasos, calendario). Los botones salen con el ÚLTIMO texto. Devuelve a
@@ -1374,7 +1709,12 @@ async function aplicarBoton(c: Corrida, b: any) {
 async function correrMensaje(c: Corrida, p: Paso): Promise<{ siguiente: string | null } | 'fin' | 'pausa'> {
   const sim = !!c.ctx.simular;
   const bloques: any[] = Array.isArray(p.bloques) ? p.bloques : [];
-  const botones: any[] = (Array.isArray(p.botones) ? p.botones : []).slice(0, MAX_BOTONES);
+  const todos: any[] = (Array.isArray(p.botones) ? p.botones : []).slice(0, MAX_BOTONES);
+  // Con algún botón de link va una plantilla de botones (hasta 3); si no, respuestas rápidas.
+  const conLink = todos.some(esBotonLink);
+  const visibles = (conLink ? todos.slice(0, MAX_BOTONES_LINK) : todos)
+    .filter((o: any) => !esBotonLink(o) || URL_VALIDA.test(String(o.url).trim()));
+  const botones: any[] = visibles.filter((o: any) => !esBotonLink(o)); // los que siguen el flujo
   const lead = await cargarLead(c.cuentaId, c.ctx.leadId);
   let ultimoTexto = -1;
   bloques.forEach((b, i) => { if (b.tipo === 'texto') ultimoTexto = i; });
@@ -1386,22 +1726,16 @@ async function correrMensaje(c: Corrida, p: Paso): Promise<{ siguiente: string |
       return 'fin';
     }
     if (b.tipo === 'texto') {
-      const conBotones = i === ultimoTexto && botones.length > 0;
-      let texto = rellenar(await rellenarContadores(String(b.texto ?? ''), c), lead, sim).slice(0, MAX_TEXTO_DM);
+      const conBotones = i === ultimoTexto && visibles.length > 0;
+      let texto = rellenar(await rellenarContadores(String(b.texto ?? ''), c), lead, sim).slice(0, conBotones && conLink ? MAX_TEXTO_PLANTILLA : MAX_TEXTO_DM);
       if (!texto.trim()) {
         if (!conBotones) { anotar(c, 'mensaje', '⚠ Texto vacío: lo salteo'); continue; }
         texto = '👇';
       }
       if (conBotones) {
-        salieronBotones = await enviar(c, {
-          text: texto,
-          quick_replies: botones.map((o: any) => ({
-            content_type: 'text',
-            title: String(o.titulo).slice(0, MAX_TITULO_BOTON),
-            payload: `fx:${c.ejecucionId ?? 0}:${p.id}:${o.id}`,
-          })),
-        }, `💬 «${corto(texto)}» con ${botones.length} ${botones.length === 1 ? 'botón' : 'botones'}`,
-        `${texto}\n${botones.map((o: any) => `[${o.titulo}]`).join(' ')}`);
+        const m = mensajeConBotones(texto, visibles, c.ejecucionId ?? 0, p.id);
+        salieronBotones = await enviar(c, m.mensaje,
+          `💬 «${corto(texto)}» con ${visibles.length} ${visibles.length === 1 ? 'botón' : 'botones'}`, m.cuerpo);
       } else {
         await enviar(c, { text: texto }, `💬 «${corto(texto)}»`, texto);
       }
@@ -1454,7 +1788,7 @@ async function correrMensaje(c: Corrida, p: Paso): Promise<{ siguiente: string |
       }
       const elegido = botones.find((o: any) => o.id === r) ?? botones[0];
       anotar(c, 'respuesta', `👉 (prueba) el lead toca «${elegido.titulo}»`);
-      await aplicarBoton(c, elegido);
+      await tocarBoton(c, elegido);
       return { siguiente: elegido.siguiente ?? null };
     }
     await pausar(c, p.id, 'respuesta', lim > 0 ? new Date(Date.now() + lim * 60_000) : null,
@@ -1559,10 +1893,7 @@ async function correr(c: Corrida, desde: string | null | undefined): Promise<'fi
         continue;
       }
       if (p.tipo === 'acciones') {
-        for (const a of (Array.isArray(p.acciones) ? p.acciones : [])) {
-          try { await accion(c, { ...a, id: p.id }); }
-          catch (err: any) { c.fallos++; anotar(c, a.tipo, `⚠ Error: ${String(err?.message ?? err)}`, { ok: false }); }
-        }
+        await correrAcciones(c, p);
         id = p.siguiente ?? null;
         continue;
       }
@@ -1706,6 +2037,7 @@ function contextoPersistible(ctx: ContextoFlujo) {
     cola: ctx.cola ?? [],
     manual: ctx.manual ?? false,
     puestoPor: ctx.puestoPor ?? null,
+    nivel: ctx.nivel ?? 0,
   };
 }
 
@@ -1716,7 +2048,8 @@ function contextoPersistible(ctx: ContextoFlujo) {
 export async function ejecutarFlujo(cuentaId: string, flujoId: string, ctx: ContextoFlujo) {
   const flujo = await queryOne(`SELECT * FROM flujos WHERE cuenta_id=$1 AND id=$2`, [cuentaId, flujoId]);
   if (!flujo) return null;
-  const nodos = normalizarFlujo(flujo.pasos ?? []);
+  // Por un comentario solo sale UNA respuesta privada: si hace falta, primero la apertura.
+  const nodos = grafoParaCorrer(flujo.pasos, !!ctx.commentId || (!!ctx.simular && flujo.disparo === 'comentario' && !ctx.manual));
   const c: Corrida = {
     cuentaId, flujo, grafo: new Map(nodos.map((n) => [n.id, n])), ejecucionId: null, ctx,
     resultados: [], fallos: 0, envios: 0, pasosCorridos: 0, nodoActual: null,
@@ -1755,7 +2088,7 @@ async function reclamar(cuentaId: string, ejecucionId: number, nodoId: string) {
 async function reanudar(fila: any, entrada: Entrada) {
   const flujo = await queryOne(`SELECT * FROM flujos WHERE id = $1`, [fila.flujo_id]);
   const ctxGuardado = fila.contexto ?? {};
-  const nodos = normalizarFlujo(flujo?.pasos ?? []);
+  const nodos = grafoParaCorrer(flujo?.pasos, String(fila.nodo_id ?? '').startsWith(PREFIJO_APERTURA));
   const c: Corrida = {
     cuentaId: fila.cuenta_id, flujo: flujo ?? { id: fila.flujo_id, nombre: '' },
     grafo: new Map(nodos.map((n) => [n.id, n])), ejecucionId: fila.id,
@@ -1767,6 +2100,7 @@ async function reanudar(fila: any, entrada: Entrada) {
       cola: Array.isArray(ctxGuardado.cola) ? ctxGuardado.cola : [],
       manual: !!(fila.manual ?? ctxGuardado.manual),
       puestoPor: fila.puesto_por ?? ctxGuardado.puestoPor ?? null,
+      nivel: Number(ctxGuardado.nivel) || 0,
     },
     resultados: Array.isArray(fila.resultado) ? fila.resultado : [],
     fallos: 0, envios: 1, pasosCorridos: 0, nodoActual: fila.nodo_id ?? null,
@@ -1777,17 +2111,17 @@ async function reanudar(fila: any, entrada: Entrada) {
     return cerrar(c, 'fin');
   }
   let siguiente: string | null = null;
-  const esMensajeConBotones = nodo.tipo === 'mensaje' && Array.isArray(nodo.botones) && nodo.botones.length > 0;
+  const esMensajeConBotones = nodo.tipo === 'mensaje' && botonesFlujo(nodo).length > 0;
   const esMensajeQueEspera = nodo.tipo === 'mensaje' && nodo.espera === 'respuesta' && !esMensajeConBotones;
   if (entrada.tipo === 'opcion' && (nodo.tipo === 'pregunta' || esMensajeConBotones)) {
-    const lista = nodo.tipo === 'pregunta' ? (nodo.opciones ?? []) : nodo.botones;
+    const lista = nodo.tipo === 'pregunta' ? (nodo.opciones ?? []) : botonesFlujo(nodo);
     const op = lista.find((o: any) => o.id === entrada.opcionId);
     if (!op) {
       anotar(c, 'respuesta', '⚠ Ese botón ya no existe en el flujo: terminó aquí.');
       return cerrar(c, 'fin');
     }
     anotar(c, 'respuesta', `👉 El lead tocó «${op.titulo}»`);
-    await aplicarBoton(c, op);
+    await tocarBoton(c, op);
     siguiente = op.siguiente ?? null;
   } else if (entrada.tipo === 'respuesta' && (nodo.tipo === 'esperar_respuesta' || esMensajeQueEspera)) {
     await guardarRespuesta(c, nodo, entrada.texto);
@@ -1836,8 +2170,17 @@ export async function reanudarPorMensaje(
       ORDER BY actualizado_en DESC LIMIT 1`, [cuentaId, leadId]);
   if (!fila) return false;
   const flujo = await queryOne(`SELECT pasos FROM flujos WHERE id = $1`, [fila.flujo_id]);
-  const nodo = normalizarFlujo(flujo?.pasos ?? []).find((n) => n.id === fila.nodo_id) ?? null;
-  const botonesMensaje = nodo?.tipo === 'mensaje' && Array.isArray(nodo.botones) && nodo.botones.length ? nodo.botones : null;
+  const apertura = String(fila.nodo_id ?? '').startsWith(PREFIJO_APERTURA);
+  const nodo = grafoParaCorrer(flujo?.pasos, apertura).find((n) => n.id === fila.nodo_id) ?? null;
+  if (apertura && nodo) {
+    // Contestó a la apertura escribiendo en vez de tocar el botón: igual ya abrió la conversación.
+    const f = await reclamar(cuentaId, fila.id, fila.nodo_id);
+    if (!f) return false;
+    await reanudar(f, { tipo: 'opcion', opcionId: 'abrir' });
+    return true;
+  }
+  const flujoBotones = nodo?.tipo === 'mensaje' ? botonesFlujo(nodo) : [];
+  const botonesMensaje = flujoBotones.length ? flujoBotones : null;
   if (nodo?.tipo === 'pregunta' || botonesMensaje) {
     // Escribió en vez de tocar: si coincide con un botón, cuenta como tocarlo.
     const op = opcionPorTexto(botonesMensaje ?? nodo!.opciones ?? [], entrada.texto);

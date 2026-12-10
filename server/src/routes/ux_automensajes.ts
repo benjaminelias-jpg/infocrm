@@ -58,7 +58,7 @@ export default async function rutasUx_automensajes(app: FastifyInstance) {
     const campo = z.object({
       clave: z.string().trim().min(1, 'Poné el nombre del campo').max(40),
       nombre: z.string().trim().min(1, 'Poné el nombre del campo').max(40),
-      tipo: z.enum(['texto', 'numero', 'si_no', 'lista']),
+      tipo: z.enum(['texto', 'numero', 'si_no', 'lista', 'fecha']),
       opciones: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     });
     const d = z.object({ campos: z.array(campo).max(100) }).parse(req.body ?? {});
@@ -81,7 +81,7 @@ export default async function rutasUx_automensajes(app: FastifyInstance) {
       nombre: z.string().max(120).optional(),
       disparo: z.string().max(30).optional(),
     }).parse(req.body);
-    const r = await simularPasos(req.sesion.cuentaId, d.pasos, { respuestas: d.respuestas, texto: d.texto }, d.nombre ?? 'Prueba');
+    const r = await simularPasos(req.sesion.cuentaId, d.pasos, { respuestas: d.respuestas, texto: d.texto, disparo: d.disparo }, d.nombre ?? 'Prueba');
     const pasos = normalizarPasos(d.pasos);
     return {
       ...r,

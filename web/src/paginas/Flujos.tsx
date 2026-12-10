@@ -173,7 +173,7 @@ function contarPasos(pasos: any[]): number {
 
 const pasosVacios = (): Paso[] => [{ id: 'inicio', tipo: 'inicio', x: 0, y: 0, siguiente: null }];
 // Todo automatización nuevo nace EN PAUSA: se activa a propósito.
-const flujoVacio = () => ({ nombre: '', disparo: 'comentario', palabra_clave: '', contenido_id: '', activo: false, pasos: pasosVacios() });
+const flujoVacio = () => ({ nombre: '', disparo: '', palabra_clave: '', contenido_id: '', activo: false, pasos: pasosVacios() });
 
 const PREFIJO_BORRADOR = 'infocrm_borrador_flujo_';
 function leerBorradores(): Array<{ clave: string; nombre: string; en: number }> {
@@ -869,10 +869,15 @@ function resumenFlujo(form: any, ctx: Ctx): string {
   return `${cuando}${primeros.length ? `, el CRM va a ${primeros.join(' y después ')}` : ''}.`;
 }
 
-function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAlAbrir, bannerIg, onCambio }: {
+function Editor({ flujoId, flujos, ctx: ctxBase, ig, plantilla, probarAlAbrir, borradorAlAbrir, bannerIg, onCambio }: {
   flujoId: string; flujos: any[]; ctx: Ctx; ig: any; plantilla: string | null; probarAlAbrir: boolean; borradorAlAbrir: boolean;
   bannerIg: React.ReactNode; onCambio: () => Promise<void> | void;
 }) {
+  // Las otras automatizaciones (para «Iniciar / Detener otra automatización»).
+  const ctx = useMemo<Ctx>(() => ({
+    ...ctxBase, flujoActual: flujoId,
+    flujos: flujos.filter((f) => f.id !== flujoId).map((f) => ({ id: f.id, nombre: f.nombre || 'Sin nombre' })),
+  }), [ctxBase, flujos, flujoId]);
   const navegar = useNavigate();
   const aviso = useAviso();
   const movil = useEsMovil(768);
@@ -908,6 +913,8 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   const [renombrar, setRenombrar] = useState(false);
   const [enfocar, setEnfocar] = useState<{ id: string; n: number } | null>(null);
   const [revision, setRevision] = useState<{ problemas: any[]; advertencias: any[] }>({ problemas: [], advertencias: [] });
+  // Los avisos no se muestran mientras arma: solo si intenta guardar o activar con algo mal.
+  const [verAvisos, setVerAvisos] = useState(false);
   const [prueba, setPrueba] = useState<{ abierta: boolean; respuestas: Record<string, string>; texto: string; resultado: any; cargando: boolean }>(
     { abierta: false, respuestas: {}, texto: '', resultado: null, cargando: false });
   // Después del primer guardado, el borrador ya va con el id de la automatización.
@@ -934,8 +941,11 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   // Revisión en vivo: qué falta completar y qué avisos hay (sin guardar).
   useEffect(() => {
     const t = window.setTimeout(() => {
-      api<any>('/ux/automensajes/simular', { method: 'POST', json: { pasos: form.pasos, disparo: form.disparo } })
-        .then((r) => setRevision({ problemas: r.problemas ?? [], advertencias: r.advertencias ?? [] }))
+      api<any>('/ux/automensajes/simular', { method: 'POST', json: { pasos: form.pasos, disparo: form.disparo || undefined } })
+        .then((r) => {
+          setRevision({ problemas: r.problemas ?? [], advertencias: r.advertencias ?? [] });
+          if (!(r.problemas ?? []).length && !(r.advertencias ?? []).length) setVerAvisos(false);
+        })
         .catch(() => {});
     }, 700);
     return () => window.clearTimeout(t);
@@ -953,6 +963,12 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   useEffect(() => { if (probarAlAbrir) probar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function guardar(silencioso = false): Promise<any | null> {
+    if (!form.disparo) {
+      if (silencioso) return null;
+      aviso.error('Elegí cuándo arranca la automatización.');
+      setEnfocar({ id: 'inicio', n: Date.now() });
+      return null;
+    }
     if (!String(form.nombre ?? '').trim()) {
       if (silencioso) return null;
       aviso.error('Ponele un nombre a la automatización.');
@@ -982,6 +998,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
       if (eraNuevo) window.history.replaceState(window.history.state, '', `/flujos/${r.id}`);
       if (silencioso) { onCambio(); return r; }
       if (r.avisos?.length) {
+        setVerAvisos(true);
         const primero = (r.marcados ?? [])[0];
         aviso.error(`Se guardó en pausa: ${plural(r.avisos.length, 'cosa', 'cosas')} por completar.`, primero ? { texto: 'Ver', onClick: () => setEnfocar({ id: primero, n: Date.now() }) } : undefined);
       } else {
@@ -999,7 +1016,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   const autoRef = useRef(guardar);
   autoRef.current = guardar;
   useEffect(() => {
-    if (!cambios || !String(form.nombre ?? '').trim()) return;
+    if (!cambios || !form.disparo || !String(form.nombre ?? '').trim()) return;
     if (form.activo && revision.problemas.length) return;
     const t = window.setTimeout(() => { autoRef.current(true); }, 2500);
     return () => window.clearTimeout(t);
@@ -1020,11 +1037,14 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
         const r = await api<any>(`/flujos/${editando}`, { method: 'PATCH', json: { activo: v } });
         const nuevo = { ...form, activo: r.activo };
         setForm(nuevo); setBase(JSON.stringify(nuevo));
-        if (v && !r.activo) aviso.error(`Todavía no se puede activar: ${r.avisos?.[0] ?? 'falta completar algo'}`);
+        if (v && !r.activo) { setVerAvisos(true); aviso.error(`Todavía no se puede activar: ${r.avisos?.[0] ?? 'falta completar algo'}`); }
         else aviso.exito(v ? 'Activo: ya responde solo' : 'En pausa');
         onCambio();
       } catch (e: any) { aviso.error(e.message); }
-    } else setForm((f: any) => ({ ...f, activo: v }));
+    } else {
+      if (v && revision.problemas.length) setVerAvisos(true);
+      setForm((f: any) => ({ ...f, activo: v }));
+    }
   }
 
   function volver() { if (cambios) setSalir(true); else navegar('/flujos'); }
@@ -1039,12 +1059,13 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
     );
   }
 
-  const marcados = [...new Set(revision.problemas.map((p) => p.nodo).filter(Boolean))] as string[];
-  const advertidos = [...new Set(revision.advertencias.map((p) => p.nodo).filter(Boolean))] as string[];
+  const mostrar = verAvisos || (form.activo && revision.problemas.length > 0);
+  const marcados = mostrar ? [...new Set(revision.problemas.map((p) => p.nodo).filter(Boolean))] as string[] : [];
+  const advertidos = mostrar ? [...new Set(revision.advertencias.map((p) => p.nodo).filter(Boolean))] as string[] : [];
   const notas: Record<string, string[]> = {};
-  for (const p of [...revision.problemas, ...revision.advertencias]) if (p.nodo) (notas[p.nodo] ??= []).push(String(p.texto).replace(/^[^:]+:\s*/, ''));
+  if (mostrar) for (const p of [...revision.problemas, ...revision.advertencias]) if (p.nodo) (notas[p.nodo] ??= []).push(String(p.texto).replace(/^[^:]+:\s*/, ''));
   const recorrido: string[] = prueba.abierta ? (prueba.resultado?.resultados ?? []).map((r: any) => r.nodo).filter(Boolean) : [];
-  const totalRevision = revision.problemas.length + revision.advertencias.length;
+  const totalRevision = mostrar ? revision.problemas.length + revision.advertencias.length : 0;
 
   const chipRevision = (
     <Menu alinear="derecha" ancho={320} titulo={revision.problemas.length ? 'Para completar' : 'Avisos'} disparador={({ alternar, abierto }) => (
@@ -1085,7 +1106,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
         {!movil && (form.disparo === 'manual'
           ? <span className="text-[12px] text-[var(--text-muted)]" title="No arranca solo: lo ponés desde la conversación">⚡ Se pone desde el chat</span>
           : <Interruptor activo={form.activo} onCambiar={cambiarActivo} etiqueta={form.activo ? 'Activo' : 'En pausa'} />)}
-        {!movil && chipRevision}
+        {!movil && totalRevision > 0 && chipRevision}
         <div className="flex-1" />
         {movil ? (
           <Menu alinear="derecha" titulo={form.nombre || 'Automatización'} disparador={({ alternar, abierto }) => (
@@ -1102,7 +1123,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
           </Boton>
         )}
         <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline" aria-live="polite">
-          {cambios ? (!String(form.nombre ?? '').trim() ? 'Sin guardar: falta el nombre' : form.activo && revision.problemas.length ? 'Sin guardar: falta completar' : 'Guardando…') : autoguardado ? 'Guardado ✓' : ''}
+          {cambios ? (!form.disparo || !String(form.nombre ?? '').trim() ? '' : form.activo && revision.problemas.length ? 'Sin guardar: falta completar' : 'Guardando…') : autoguardado ? 'Guardado ✓' : ''}
         </span>
         <Boton variante="primario" tamano="sm" onClick={() => guardar()} cargando={guardando}>
           Guardar{cambios && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-white" aria-label="hay cambios sin guardar" />}
@@ -1133,7 +1154,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
 
       <div className="kfp-lienzo min-h-0 flex-1">
         <Suspense fallback={<div className="flex h-full items-center justify-center gap-2 text-[13px] text-[var(--text-muted)]" aria-busy="true"><Girando /> Abriendo la pizarra…</div>}>
-          <Pizarra form={form} setForm={setForm} ctx={ctx} marcados={marcados} advertidos={advertidos} notas={notas} conteos={conteos}
+          <Pizarra form={form} setForm={setForm} ctx={ctx} marcados={marcados} advertidos={advertidos} notas={notas} conteos={conteos} avisos={mostrar}
             recorrido={recorrido} enfocar={enfocar} />
         </Suspense>
       </div>

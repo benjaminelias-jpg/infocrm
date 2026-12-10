@@ -8,6 +8,10 @@ export interface Ctx {
   /** Campos de usuario con tipo (texto, número, verdadero/falso, lista). */
   camposUsuario?: CampoUsuario[];
   crearCampoUsuario?: (c: CampoUsuario) => Promise<void>;
+  /** Las otras automatizaciones (para «Iniciar otra automatización»). */
+  flujos?: Array<{ id: string; nombre: string }>;
+  /** La automatización que se está editando. */
+  flujoActual?: string;
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -66,20 +70,36 @@ export const BLOQUES: Array<{ tipo: string; etiqueta: string; icono: string; ayu
 ];
 
 /** Acciones de un paso «Acciones», por grupo (como el menú de ManyChat). */
-export const ACCIONES: Array<{ tipo: string; etiqueta: string; icono: string; grupo: string; ayuda: string }> = [
-  { tipo: 'etiquetar', etiqueta: 'Añadir etiqueta', icono: '🏷️', grupo: 'Datos del contacto', ayuda: 'Para organizarlo y filtrarlo después' },
-  { tipo: 'quitar_etiqueta', etiqueta: 'Quitar etiqueta', icono: '🏷️', grupo: 'Datos del contacto', ayuda: 'Cuando ya no le corresponde' },
-  { tipo: 'campo', etiqueta: 'Establecer campo de usuario', icono: '🗂️', grupo: 'Datos del contacto', ayuda: 'Guarda un dato: texto, número, verdadero/falso o una opción' },
-  { tipo: 'borrar_campo', etiqueta: 'Borrar campo de usuario', icono: '🗑️', grupo: 'Datos del contacto', ayuda: 'Elimina un dato guardado' },
-  { tipo: 'sumar', etiqueta: 'Sumar puntos', icono: '➕', grupo: 'Datos del contacto', ayuda: 'Lead scoring: suma o resta puntos' },
-  { tipo: 'asignar', etiqueta: 'Asignar a alguien del equipo', icono: '👤', grupo: 'Bandeja de entrada', ayuda: 'Al setter o closer con menos carga' },
+export const GRUPOS_ACCION = ['Datos de contacto', 'Automatización', 'Bandeja de entrada', 'Otras apps'] as const;
+export const ACCIONES: Array<{ tipo: string; etiqueta: string; icono: string; grupo: typeof GRUPOS_ACCION[number]; ayuda: string }> = [
+  { tipo: 'campo', etiqueta: 'Establecer campo de usuario', icono: '📥', grupo: 'Datos de contacto', ayuda: 'Guarda un dato: verdadero/falso, texto, número, fecha o una opción' },
+  { tipo: 'etiquetar', etiqueta: 'Añadir etiqueta', icono: '🏷️', grupo: 'Datos de contacto', ayuda: 'Etiqueta al contacto para organizarlo y segmentarlo' },
+  { tipo: 'quitar_etiqueta', etiqueta: 'Eliminar etiqueta', icono: '🏷️', grupo: 'Datos de contacto', ayuda: 'Cuando ya no le corresponde' },
+  { tipo: 'sumar', etiqueta: 'Sumar puntos', icono: '➕', grupo: 'Datos de contacto', ayuda: 'Lead scoring: suma o resta puntos' },
+  { tipo: 'nota', etiqueta: 'Agregar una nota', icono: '📝', grupo: 'Datos de contacto', ayuda: 'Queda escrita en la ficha del contacto' },
+  { tipo: 'iniciar_flujo', etiqueta: 'Iniciar otra automatización', icono: '▶️', grupo: 'Automatización', ayuda: 'Lo mete en otra automatización desde el principio' },
+  { tipo: 'detener_flujo', etiqueta: 'Sacar de automatizaciones', icono: '⏹️', grupo: 'Automatización', ayuda: 'Corta las otras automatizaciones que lo estaban esperando' },
+  { tipo: 'asignar', etiqueta: 'Asignar conversación', icono: '👤', grupo: 'Bandeja de entrada', ayuda: 'Al setter o closer con menos carga' },
   { tipo: 'notificar', etiqueta: 'Avisar al equipo', icono: '🔔', grupo: 'Bandeja de entrada', ayuda: 'Lo marca en la Bandeja para que lo atiendan' },
-  { tipo: 'webhook', etiqueta: 'Avisar a otra app', icono: '🔗', grupo: 'Otras apps', ayuda: 'Zapier, Make, tu email… (webhook)' },
+  { tipo: 'webhook', etiqueta: 'Avisar a otra app', icono: '🔗', grupo: 'Otras apps', ayuda: 'Zapier, Make, Google Sheets… (webhook)' },
 ];
 
 /** Campos de usuario con tipo (como ManyChat). La clave es el nombre visible. */
-export type CampoUsuario = { clave: string; nombre: string; tipo: 'texto' | 'numero' | 'si_no' | 'lista'; opciones?: string[] };
-export const TIPOS_CAMPO: Record<CampoUsuario['tipo'], string> = { texto: 'Texto', numero: 'Número', si_no: 'Verdadero / Falso', lista: 'Lista de opciones' };
+export type CampoUsuario = { clave: string; nombre: string; tipo: 'texto' | 'numero' | 'si_no' | 'lista' | 'fecha'; opciones?: string[] };
+export const TIPOS_CAMPO: Record<CampoUsuario['tipo'], string> = { si_no: 'Verdadero / Falso', texto: 'Texto', numero: 'Número', fecha: 'Fecha', lista: 'Lista de opciones' };
+/** Datos propios del contacto que también se pueden establecer. */
+export const CAMPOS_SISTEMA: CampoUsuario[] = [
+  { clave: '@nombre', nombre: 'Nombre', tipo: 'texto' },
+  { clave: '@email', nombre: 'Email', tipo: 'texto' },
+  { clave: '@telefono', nombre: 'Teléfono', tipo: 'texto' },
+];
+/** Botones que siguen el flujo (los de link solo abren el link). */
+/** Botón que abre un link (no sigue el flujo). Con `url` vacío también: así se avisa que falta el link. */
+export const esLink = (b: any): boolean => typeof b?.url === 'string';
+export const botonesFlujo = (n: Paso): any[] => (Array.isArray(n.botones) ? n.botones.filter((b: any) => !esLink(b)) : []);
+/** Un solo texto con botones (sin links): sirve de primer mensaje tras un comentario sin necesitar apertura. */
+export const esApertura = (n: Paso): boolean => Array.isArray(n.bloques) && n.bloques.length === 1 && n.bloques[0]?.tipo === 'texto'
+  && botonesFlujo(n).length >= 1 && !(n.botones ?? []).some(esLink);
 /** Cómo se ve un valor guardado (verdadero/falso en vez de true/false). */
 export function verValor(v: any): string {
   const t = String(v ?? '').trim();
@@ -114,9 +134,9 @@ export function salidas(n: Paso): Array<[string, string | null | undefined]> {
   if (n.tipo === 'condicion') return [['si', n.siguiente_si], ['no', n.siguiente_no]];
   const extra: Array<[string, string]> = (Array.isArray(n.tambien) ? n.tambien : []).map((d: string) => [`y:${d}`, d]);
   if (n.tipo === 'mensaje') {
-    const bot: any[] = Array.isArray(n.botones) ? n.botones : [];
+    const bot = botonesFlujo(n);
     const sinM: Array<[string, string]> = n.limite_min && (bot.length || n.espera === 'respuesta') ? [['sin', n.siguiente_sin_respuesta]] : [];
-    if (bot.length) return [...bot.map((b: any) => [`bo:${b.id}`, b.siguiente] as [string, string]), ...sinM];
+    if (bot.length) return [...bot.flatMap((b: any) => [[`bo:${b.id}`, b.siguiente], [`ba:${b.id}`, b.acciones]] as Array<[string, string]>), ...sinM];
     return [['out', n.siguiente], ...sinM, ...extra];
   }
   if (n.tipo === 'router') return [...(n.ramas ?? []).map((r: any) => [`ra:${r.id}`, r.siguiente] as [string, string]), ...extra];
@@ -129,6 +149,11 @@ export function conectar(nodos: Paso[], origen: string, salida: string, destino:
     if (salida.startsWith('bo:')) {
       const bId = salida.slice(3);
       return { ...n, botones: (n.botones ?? []).map((b: any) => (b.id === bId ? { ...b, siguiente: destino } : b)) };
+    }
+    if (salida.startsWith('ba:')) {
+      // Conector ⚡ del botón: las acciones que se hacen al tocarlo.
+      const bId = salida.slice(3);
+      return { ...n, botones: (n.botones ?? []).map((b: any) => (b.id === bId ? { ...b, acciones: destino } : b)) };
     }
     if (salida.startsWith('op:')) {
       const opId = salida.slice(3);
@@ -163,7 +188,7 @@ export function quitarNodo(nodos: Paso[], id: string): Paso[] {
     ...(n.tipo === 'condicion' ? { siguiente_si: limpiar(n.siguiente_si), siguiente_no: limpiar(n.siguiente_no) } : {}),
     ...('siguiente_sin_respuesta' in n ? { siguiente_sin_respuesta: limpiar(n.siguiente_sin_respuesta) } : {}),
     ...(n.tipo === 'pregunta' ? { opciones: (n.opciones ?? []).map((o: any) => ({ ...o, siguiente: limpiar(o.siguiente) })) } : {}),
-    ...(Array.isArray(n.botones) ? { botones: n.botones.map((b: any) => ({ ...b, siguiente: limpiar(b.siguiente) })) } : {}),
+    ...(Array.isArray(n.botones) ? { botones: n.botones.map((b: any) => ({ ...b, siguiente: limpiar(b.siguiente), ...(b.acciones ? { acciones: limpiar(b.acciones) } : {}) })) } : {}),
     ...(n.tipo === 'router' ? { ramas: (n.ramas ?? []).map((r: any) => ({ ...r, siguiente: limpiar(r.siguiente) })) } : {}),
     ...(Array.isArray(n.tambien) ? { tambien: n.tambien.filter((x: string) => x !== id) } : {}),
   }));
@@ -224,11 +249,11 @@ export const nuevoBoton = (titulo = '') => ({ id: uid(), titulo, siguiente: null
  */
 export function nuevaPregunta(pos: { x: number; y: number }): Paso[] {
   const seguimiento = nuevoPaso('mensaje', {
-    titulo: 'Seguimiento', x: Math.round(pos.x + 340), y: Math.round(pos.y + 190),
+    x: Math.round(pos.x + 340), y: Math.round(pos.y + 190),
     bloques: [{ id: uid(), tipo: 'texto', texto: '¿Pudiste verlo, {{nombre}}? 🙌' }],
   });
   const pregunta = nuevoPaso('mensaje', {
-    titulo: 'Pregunta', x: Math.round(pos.x), y: Math.round(pos.y), espera: 'respuesta', guardar_en: '',
+    x: Math.round(pos.x), y: Math.round(pos.y), espera: 'respuesta', guardar_en: '',
     bloques: [{ id: uid(), tipo: 'texto', texto: '' }], limite_min: 60, siguiente_sin_respuesta: seguimiento.id,
   });
   return [pregunta, seguimiento];
@@ -287,20 +312,23 @@ export function arbolAGrafo(pasos: any[]): Paso[] {
 /** Acomoda en columnas de izquierda a derecha según la distancia al disparador. */
 /** Alto aproximado de cada paso en la pizarra (cuando todavía no se midió en pantalla). */
 export function altoEstimado(n: Paso): number {
-  if (n.tipo === 'inicio') return 110;
+  if (n.tipo === 'inicio') return 190;
   if (n.tipo === 'mensaje') {
     const bloques: any[] = n.bloques ?? [];
-    const cuerpo = bloques.reduce((t, b) => t + (b.tipo === 'texto' ? 26 + Math.min(4, Math.ceil(String(b.texto ?? '').length / 34)) * 17 : 44), 0);
+    const cuerpo = bloques.reduce((t, b) => t + (b.tipo === 'texto' ? 34 + Math.min(4, Math.ceil(String(b.texto ?? '').length / 34)) * 20 : 52), 0);
     const botones: any[] = n.botones ?? [];
-    const pie = botones.length
-      ? botones.reduce((t, b) => t + (b.campo ? 62 : 46), 0) + (n.limite_min ? 34 : 0)
-      : 34 + (n.espera ? 74 : 0);
-    return 58 + Math.max(cuerpo, 30) + pie;
+    const pie = botones.reduce((t, b) => t + (esLink(b) ? 50 : 72), 0)
+      + (botonesFlujo(n).length ? (n.limite_min ? 40 : 0) : 40 + (n.espera ? 80 : 0));
+    return 86 + Math.max(cuerpo, 34) + pie;
   }
-  if (n.tipo === 'acciones') return 70 + Math.max(1, (n.acciones ?? []).length) * 20 + 34;
-  if (n.tipo === 'condicion' || n.tipo === 'router' || n.tipo === 'pregunta') return 150;
-  return 120;
+  if (n.tipo === 'acciones') return 100 + Math.max(1, (n.acciones ?? []).length) * 54;
+  if (n.tipo === 'condicion' || n.tipo === 'router' || n.tipo === 'pregunta') return 190;
+  return 150;
 }
+
+/** Ancho de cada paso en la pizarra (como ManyChat: tarjetas grandes y legibles). */
+export const ANCHO_NODO = 300;
+const COLUMNA = 420;
 
 export function ordenar(nodos: Paso[], alto: (n: Paso) => number = altoEstimado): Paso[] {
   const mapa = new Map(nodos.map((n) => [n.id, n]));
@@ -326,7 +354,7 @@ export function ordenar(nodos: Paso[], alto: (n: Paso) => number = altoEstimado)
     else { if (!columnas.has(nv)) columnas.set(nv, []); columnas.get(nv)!.push(n); }
   }
   const pos = new Map<string, { x: number; y: number }>();
-  const ESPACIO = 48;
+  const ESPACIO = 56;
   let maxY = 0;
   for (const [nv, col] of columnas) {
     // Cada columna se apila con el alto real de sus pasos (un mensaje con botones es más alto que una pausa)
@@ -336,12 +364,12 @@ export function ordenar(nodos: Paso[], alto: (n: Paso) => number = altoEstimado)
     let y = -total / 2 + (altos[0] ?? 0) / 2 - 40;
     if (col.length === 1) y = -40;
     col.forEach((n, i) => {
-      pos.set(n.id, { x: nv * 340, y: Math.round(y) });
+      pos.set(n.id, { x: nv * COLUMNA, y: Math.round(y) });
       maxY = Math.max(maxY, y + altos[i]);
       y += altos[i] + ESPACIO;
     });
   }
-  sueltos.forEach((n, i) => pos.set(n.id, { x: i * 340, y: Math.round(maxY + 160) }));
+  sueltos.forEach((n, i) => pos.set(n.id, { x: i * COLUMNA, y: Math.round(maxY + 160) }));
   return nodos.map((n) => ({ ...n, ...pos.get(n.id) }));
 }
 
@@ -349,7 +377,7 @@ export function ordenar(nodos: Paso[], alto: (n: Paso) => number = altoEstimado)
 export function lugarLibre(nodos: Paso[], p: { x: number; y: number }, alto: (n: Paso) => number = altoEstimado, altoNuevo = 170) {
   let q = { x: Math.round(p.x), y: Math.round(p.y) };
   for (let i = 0; i < 60; i++) {
-    const choca = nodos.find((n) => Math.abs((n.x ?? 0) - q.x) < 290 && q.y < (n.y ?? 0) + alto(n) + 24 && q.y + altoNuevo + 24 > (n.y ?? 0));
+    const choca = nodos.find((n) => Math.abs((n.x ?? 0) - q.x) < ANCHO_NODO + 20 && q.y < (n.y ?? 0) + alto(n) + 24 && q.y + altoNuevo + 24 > (n.y ?? 0));
     if (!choca) return q;
     q = { x: q.x, y: Math.round((choca.y ?? 0) + alto(choca) + 40) };
   }
@@ -444,19 +472,54 @@ export function sanear(nodos: Paso[]): Paso[] {
     const fijar = (k: string) => { if (k in m && m[k] !== ok(m[k])) { m[k] = ok(m[k]); cambio = true; } };
     fijar('siguiente'); fijar('siguiente_si'); fijar('siguiente_no'); fijar('siguiente_sin_respuesta');
     if (Array.isArray(m.opciones)) m.opciones = m.opciones.map((o: any) => (o.siguiente && !ids.has(o.siguiente) ? ((cambio = true), { ...o, siguiente: null }) : o));
-    if (Array.isArray(m.botones)) m.botones = m.botones.map((o: any) => (o.siguiente && !ids.has(o.siguiente) ? ((cambio = true), { ...o, siguiente: null }) : o));
+    if (Array.isArray(m.botones)) {
+      m.botones = m.botones.map((o: any) => {
+        let b = o;
+        if (b.siguiente && !ids.has(b.siguiente)) { cambio = true; b = { ...b, siguiente: null }; }
+        if (b.acciones && !ids.has(b.acciones)) { cambio = true; b = { ...b, acciones: null }; }
+        return b;
+      });
+    }
     if (Array.isArray(m.ramas)) m.ramas = m.ramas.map((o: any) => (o.siguiente && !ids.has(o.siguiente) ? ((cambio = true), { ...o, siguiente: null }) : o));
     if (Array.isArray(m.tambien)) {
       const t = m.tambien.filter((x: string) => ids.has(x) && x !== m.siguiente);
       if (t.length !== m.tambien.length) cambio = true;
       m.tambien = t;
-      if (!m.siguiente && t.length && m.tipo !== 'pregunta' && m.tipo !== 'condicion' && m.tipo !== 'router' && !(m.tipo === 'mensaje' && m.botones?.length)) {
+      if (!m.siguiente && t.length && m.tipo !== 'pregunta' && m.tipo !== 'condicion' && m.tipo !== 'router' && !(m.tipo === 'mensaje' && botonesFlujo(m).length)) {
         m.siguiente = t[0]; m.tambien = t.slice(1); cambio = true;
       }
     }
     return m;
   });
-  return cambio ? r : nodos;
+  const conv = campoDeBotonANodo(cambio ? r : nodos);
+  return conv ?? (cambio ? r : nodos);
+}
+
+/**
+ * Antes el campo de usuario se guardaba adentro del botón. Ahora va en su
+ * propio nodo de Acciones, unido al conector ⚡ del botón (como ManyChat).
+ * Devuelve null si no había nada para convertir.
+ */
+export function campoDeBotonANodo(nodos: Paso[]): Paso[] | null {
+  if (!nodos.some((n) => Array.isArray(n.botones) && n.botones.some((b: any) => b.campo))) return null;
+  const nuevos: Paso[] = [];
+  const r = nodos.map((n) => {
+    if (!Array.isArray(n.botones) || !n.botones.some((b: any) => b.campo)) return n;
+    let k = 0;
+    const botones = n.botones.map((b: any) => {
+      if (!b.campo) return b;
+      const { campo, valor, ...resto } = b;
+      const a: Paso = {
+        id: uid(), tipo: 'acciones', x: Math.round((n.x ?? 0) + 30 + k * 40), y: Math.round((n.y ?? 0) + altoEstimado(n) + 50 + k * 120),
+        acciones: [{ id: uid(), tipo: 'campo', campo, valor: valor ?? '' }], siguiente: null,
+      };
+      k++;
+      nuevos.push(a);
+      return { ...resto, acciones: a.id };
+    });
+    return { ...n, botones };
+  });
+  return [...r, ...nuevos];
 }
 
 

@@ -18,7 +18,8 @@ import { LogoApp, LogosApilados, type App } from '../componentes/integraciones/L
 import { useGuiaUrl } from '../componentes/integraciones/useGuiaUrl';
 import { useConexiones, esAgenda, type ClaveApp, type EstadoApp } from '../componentes/integraciones/useConexiones';
 import { SOLO_MANYCHAT, EN_KUNFUPAY } from '../modo';
-import Proximamente, { KunfuCalendar } from '../kunfupay/Proximamente';
+import Proximamente from '../kunfupay/Proximamente';
+import KunfuCalendarAjustes from '../kunfupay/KunfuCalendar';
 
 // Configuración, en pestañas que se pasan con el dedo (y quedan en la URL):
 // Conexiones · Equipo · Tu negocio · Para técnicos.
@@ -260,7 +261,7 @@ export default function Conexiones() {
 
       <ContenidoDeslizable pestanas={TABS} actual={tab} onCambiar={setTab} className="mt-4">
         {tab === 'conexiones' && contenidoConexiones}
-        {tab === 'calendario' && (EN_KUNFUPAY ? <KunfuCalendar /> : <Calendarios />)}
+        {tab === 'calendario' && (EN_KUNFUPAY ? <KunfuCalendarAjustes /> : <Calendarios />)}
         {tab === 'pipeline' && EN_KUNFUPAY && (
           <Proximamente titulo="Pipeline" icono="pipeline" texto="Muy pronto vas a ver a cada contacto avanzar por etapas, desde el primer mensaje hasta la venta." />
         )}

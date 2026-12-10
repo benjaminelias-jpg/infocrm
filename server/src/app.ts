@@ -33,6 +33,7 @@ import rutasChat from './routes/chat.js';
 import rutasPipelines from './routes/pipelines.js';
 import rutasMcp from './routes/mcp.js';
 import rutasKunfupay from './routes/kunfupay.js';
+import rutasKunfuCalendar from './routes/kunfu_calendar.js';
 
 /**
  * Algunas URLs llevan un secreto (la URL del conector de Claude y las de
@@ -158,6 +159,7 @@ export async function construirApp(): Promise<FastifyInstance> {
   await app.register(rutasMcp);
   // Kunfupay: entrada con su sesión (embed_token) y sus webhooks firmados.
   await app.register(rutasKunfupay);
+  await app.register(rutasKunfuCalendar);
   // Calendario propio: /api/calendarios (con sesión) y /agendar/* (público).
   await app.register(rutasCalendarios);
   // Rutas de mejoras de UX, una por zona de la app.

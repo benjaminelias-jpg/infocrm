@@ -5,7 +5,7 @@ import { closePool, query, queryOne, pool } from '../src/db/pool.js';
 import { registrarEvento } from '../src/modules/eventos.js';
 import {
   ejecutarFlujo, reanudarPorMensaje, procesarEsperasVencidas, simularPasos, normalizarFlujo, salidas,
-  validarFlujoDetallado, PRIMER_MENSAJE,
+  validarFlujoDetallado, conApertura, APERTURA_BOTON,
 } from '../src/modules/instagram_dm.js';
 import { cuentaDePrueba } from './ayuda.js';
 
@@ -91,18 +91,24 @@ describe('validación', () => {
     ...extra,
   ]);
 
-  it('el primer mensaje tiene que ser un texto con botones', () => {
-    const solo = validarFlujoDetallado(conPrimero({ tipo: 'mensaje', bloques: [texto('Hola')] }));
-    expect(solo.some((p) => p.nodo === 'm' && p.texto === PRIMER_MENSAJE)).toBe(true);
-    const dos = validarFlujoDetallado(conPrimero({ tipo: 'mensaje', bloques: [texto('Hola'), texto('¿Cómo estás?', 't2')], botones: [{ titulo: 'Bien' }] }));
-    expect(dos.some((p) => p.texto === PRIMER_MENSAJE)).toBe(true);
-    const ok = validarFlujoDetallado(conPrimero({ tipo: 'mensaje', bloques: [texto('¿Te lo mando?')], botones: [{ titulo: 'Sí', siguiente: 'm2' }] },
-      [{ id: 'm2', tipo: 'mensaje', bloques: [texto('Acá va'), { tipo: 'imagen', url: 'https://x.test/a.png' }] }]));
-    expect(ok).toEqual([]);
-    // Un seguimiento puesto a mano desde el Chat: la conversación ya está abierta.
-    expect(validarFlujoDetallado(conPrimero({ tipo: 'mensaje', bloques: [texto('Hola')] }), { disparo: 'manual' })).toEqual([]);
-    // Los pasos viejos no se validan así.
-    expect(validarFlujoDetallado(conPrimero({ tipo: 'enviar_dm', texto: 'Hola' }))).toEqual([]);
+  it('el primer mensaje puede tener de todo: si no es un texto con botones, va una apertura antes', () => {
+    const solo = conPrimero({ tipo: 'mensaje', bloques: [texto('Hola'), { tipo: 'imagen', url: 'https://x.test/a.png' }] });
+    expect(validarFlujoDetallado(solo)).toEqual([]);
+    const g = conApertura(solo);
+    const ap = g.find((n) => n.id === 'ap_m')!;
+    expect(ap).toMatchObject({ tipo: 'mensaje', apertura_de: 'm' });
+    expect(ap.botones).toEqual([{ id: 'abrir', titulo: APERTURA_BOTON, siguiente: 'm' }]);
+    // Lo de antes (acciones) ahora lleva a la apertura; el mensaje original queda igual.
+    expect(g.find((n) => n.id === 'acc')!.siguiente).toBe('ap_m');
+    expect(g.find((n) => n.id === 'm')!.bloques).toHaveLength(2);
+    // Texto y botón propios.
+    const propio = conApertura(conPrimero({ tipo: 'mensaje', bloques: [texto('Hola')], apertura_texto: 'Tocá 👇', apertura_boton: 'Dale' }));
+    expect(propio.find((n) => n.id === 'ap_m')).toMatchObject({ bloques: [{ texto: 'Tocá 👇' }], botones: [{ titulo: 'Dale' }] });
+    // Si ya es un texto con botones, no hace falta.
+    const ok = conPrimero({ tipo: 'mensaje', bloques: [texto('¿Te lo mando?')], botones: [{ titulo: 'Sí', siguiente: 'm2' }] },
+      [{ id: 'm2', tipo: 'mensaje', bloques: [texto('Acá va'), { tipo: 'imagen', url: 'https://x.test/a.png' }] }]);
+    expect(validarFlujoDetallado(ok)).toEqual([]);
+    expect(conApertura(ok).some((n) => n.id.startsWith('ap_'))).toBe(false);
   });
 
   it('marca bloques, botones y acciones incompletos', () => {
@@ -187,12 +193,15 @@ describe('prueba (simular) de un flujo estilo ManyChat', () => {
     expect(sin).not.toContain('«Genial»');
   });
 
-  it('la ruta de prueba acepta el disparador (manual no exige botones al principio)', async () => {
-    const pasosManual = [{ id: 'inicio', tipo: 'inicio', siguiente: 'm' }, { id: 'm', tipo: 'mensaje', bloques: [texto('¿Pudiste verlo?')] }];
-    const conRegla = (await pedir('POST', '/api/ux/automensajes/simular', { pasos: pasosManual, disparo: 'comentario' })).datos;
-    expect(conRegla.problemas.map((p: any) => p.texto)).toContain(PRIMER_MENSAJE);
-    const manual = (await pedir('POST', '/api/ux/automensajes/simular', { pasos: pasosManual, disparo: 'manual' })).datos;
-    expect(manual.problemas).toEqual([]);
+  it('la prueba con disparador «comentario» muestra la apertura antes del mensaje', async () => {
+    const pasos = [{ id: 'inicio', tipo: 'inicio', siguiente: 'm' }, { id: 'm', tipo: 'mensaje', bloques: [texto('Mirá esto'), { tipo: 'imagen', url: 'https://x.test/a.png' }] }];
+    const com = (await pedir('POST', '/api/ux/automensajes/simular', { pasos, disparo: 'comentario' })).datos;
+    expect(com.problemas).toEqual([]);
+    const t = com.resultados.map((x: any) => x.texto).join('\n');
+    expect(t.indexOf(APERTURA_BOTON)).toBeGreaterThan(-1);
+    expect(t.indexOf(APERTURA_BOTON)).toBeLessThan(t.indexOf('Mirá esto'));
+    const dm = (await pedir('POST', '/api/ux/automensajes/simular', { pasos, disparo: 'dm' })).datos;
+    expect(dm.resultados.map((x: any) => x.texto).join('\n')).not.toContain(APERTURA_BOTON);
   });
 });
 
@@ -234,6 +243,36 @@ describe('de verdad (sin Instagram)', () => {
     expect(await reanudarPorMensaje(cuentaId, lead2, { texto: 'otro' })).toBe(true);
     expect(await campos(lead2)).toEqual({ negocio_digital: 'false' });
     expect(await salientes(lead2)).toHaveLength(1);
+  });
+
+  it('por comentario: primero la apertura; al tocarla (o escribir) llega el mensaje completo', async () => {
+    const f = await flujo('Con imagen', 'comentario', [
+      { id: 'inicio', tipo: 'inicio', siguiente: 'm' },
+      { id: 'm', tipo: 'mensaje', bloques: [texto('Acá está {{nombre}}'), { tipo: 'imagen', url: 'https://x.test/a.png', nombre: 'Guía' }, texto('¿Te sirvió?', 't2')],
+        botones: [{ id: 'si', titulo: 'Sí', siguiente: null }] },
+    ]);
+    expect(f.avisos).toEqual([]);
+    const lead = await nuevoLead('mc.ap');
+    const r: any = await ejecutarFlujo(cuentaId, f.id, { leadId: lead, sinInstagram: true, commentId: 'c-ap' });
+    expect(r.estado).toBe('esperando');
+    expect(await salientes(lead)).toHaveLength(1);
+    expect((await salientes(lead))[0]).toContain(`[${APERTURA_BOTON}]`);
+    const ej = await queryOne(`SELECT id, nodo_id FROM flujo_ejecuciones WHERE id = $1`, [r.ejecucionId]);
+    expect(ej.nodo_id).toBe('ap_m');
+    expect(await reanudarPorMensaje(cuentaId, lead, { payload: `fx:${ej.id}:ap_m:abrir` })).toBe(true);
+    const msgs = await salientes(lead);
+    expect(msgs.slice(1)).toEqual(['Acá está mc.ap', '🖼️ Guía', '¿Te sirvió?\n[Sí]']);
+
+    // Escribe cualquier cosa en vez de tocar: igual abre la conversación.
+    const lead2 = await nuevoLead('mc.ap2');
+    await ejecutarFlujo(cuentaId, f.id, { leadId: lead2, sinInstagram: true, commentId: 'c-ap2' });
+    expect(await reanudarPorMensaje(cuentaId, lead2, { texto: 'hola' })).toBe(true);
+    expect(await salientes(lead2)).toHaveLength(4);
+
+    // Sin comentario (por ejemplo, puesto a mano): va directo, sin apertura.
+    const lead3 = await nuevoLead('mc.ap3');
+    await ejecutarFlujo(cuentaId, f.id, { leadId: lead3, sinInstagram: true });
+    expect((await salientes(lead3))[0]).toBe('Acá está mc.ap3');
   });
 
   it('pregunta abierta: guarda la respuesta; si no responde, sigue con el seguimiento', async () => {
@@ -346,6 +385,6 @@ describe('campos de usuario con tipo', () => {
     expect(lista.find((c: any) => c.clave.toLowerCase() === 'nicho')).toEqual({ clave: 'nicho', nombre: 'Nicho', tipo: 'lista', opciones: ['Fitness'] });
     expect(lista.find((c: any) => c.clave === 'Plan').opciones).toEqual(['A', 'B']);
     expect(lista.find((c: any) => c.clave === 'Negocio digital').opciones).toBeUndefined();
-    expect((await pedir('PUT', '/api/ux/automensajes/campos-usuario', { campos: [{ clave: 'x', nombre: 'x', tipo: 'fecha' }] })).codigo).toBe(400);
+    expect((await pedir('PUT', '/api/ux/automensajes/campos-usuario', { campos: [{ clave: 'x', nombre: 'x', tipo: 'hora' }] })).codigo).toBe(400);
   });
 });

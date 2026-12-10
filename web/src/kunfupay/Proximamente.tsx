@@ -17,25 +17,3 @@ export default function Proximamente({ titulo, icono, texto }: { titulo: string;
     </div>
   );
 }
-
-/** Calendario dentro de Kunfupay: las reuniones se agendan con KunfuCalendar. */
-export function KunfuCalendar() {
-  return (
-    <div className="tarjeta flex flex-col gap-4 p-6 sm:flex-row sm:items-center">
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
-        style={{ background: 'color-mix(in srgb, var(--accion) 12%, transparent)', color: 'var(--accion)' }}>
-        <Icono nombre="calendario" tam={24} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[16px] font-semibold text-[var(--text-primary)]">KunfuCalendar</h3>
-          <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-            style={{ background: 'color-mix(in srgb, var(--accion) 12%, transparent)', color: 'var(--accion)' }}>Próximamente</span>
-        </div>
-        <p className="mt-1 text-[14px] text-[var(--text-muted)]">
-          Tus reuniones se van a agendar con KunfuCalendar, el calendario de Kunfupay. Cada llamada agendada va a aparecer sola en el contacto.
-        </p>
-      </div>
-    </div>
-  );
-}

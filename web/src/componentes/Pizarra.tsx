@@ -1,5 +1,5 @@
 import { miniaturaDe } from './contenidos-leads/portadaMock';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, Panel,
   Handle, Position, MarkerType, BaseEdge, EdgeLabelRenderer, getBezierPath, applyNodeChanges, useReactFlow, useNodesInitialized,
@@ -9,7 +9,10 @@ import '@xyflow/react/dist/style.css';
 import { AreaTexto, Boton, BotonConfirmar, Campo, Chip, Dialogo, Entrada, FilaChips, Interruptor, Seleccion, useAviso, useEsMovil } from '../ui';
 import { FormNuevo, type TipoNuevo } from './GestorRecursos';
 import TextoConVariables from './TextoConVariables';
+import Icono from './Iconos';
 import { api } from '../api';
+import { EN_KUNFUPAY } from '../modo';
+import { PanelKunfuCalendar, useKunfuCalendar } from '../kunfupay/KunfuCalendar';
 
 // =====================================================================
 // Pizarra libre de automatizaciones, estilo n8n: lienzo infinito punteado,
@@ -22,7 +25,7 @@ import { api } from '../api';
 
 import {
   CONTADORES, OPERADORES, DISPAROS, MAX_BOTONES, MAX_TEXTO, MAX_TITULO, NODOS, alcanzables, altoEstimado, conVariables, conectar, describirCondicion, fmtMin, lugarLibre, nuevoPaso, ordenar, quitarYUnir, salidas, uid,
-  PALETA, BLOQUES, ACCIONES, TIPOS_CAMPO, verValor, nuevoBoton, nuevaPregunta, primerosMensajes,
+  PALETA, BLOQUES, ACCIONES, GRUPOS_ACCION, TIPOS_CAMPO, CAMPOS_SISTEMA, ANCHO_NODO, esApertura, botonesFlujo, esLink, verValor, nuevoBoton, nuevaPregunta, primerosMensajes,
   type Ctx, type Paso, type CampoUsuario,
   cadenaAgenda, sanear,
 } from './pizarra/modelo';
@@ -59,16 +62,35 @@ function fmtSeg(seg: number) {
   return `${Math.floor(seg / 60)} min ${seg % 60} s`;
 }
 
-/** Una línea por acción: «🏷️ Añadir etiqueta «cliente»», «🗂️ Negocio digital → Verdadero». */
-function describirAccion(a: any, ctx: Ctx): string {
+/** Cada acción en dos partes, como ManyChat: «Añadir etiqueta» / «cliente». */
+export function partesAccion(a: any, ctx: Ctx): [string, string] {
   const m = ACCIONES.find((x) => x.tipo === a.tipo) ?? { icono: '•', etiqueta: NODOS[a.tipo]?.etiqueta ?? a.tipo };
+  const campo = a.campo ? ([...(ctx.camposUsuario ?? []), ...CAMPOS_SISTEMA].find((c) => c.clave === a.campo)?.nombre ?? a.campo) : '';
   switch (a.tipo) {
-    case 'etiquetar': return `🏷️ Añadir «${a.etiqueta || '…'}»`;
-    case 'quitar_etiqueta': return `🏷️ Quitar «${a.etiqueta || '…'}»`;
-    case 'campo': return `🗂️ ${a.campo || '…'} → ${verValor(a.valor) || '…'}`;
-    case 'borrar_campo': return `🗑️ Borrar ${a.campo || '…'}`;
-    default: return `${m.icono} ${m.etiqueta}${resumen({ ...a, id: '' }, ctx) ? `: ${resumen({ ...a, id: '' }, ctx)}` : ''}`;
+    case 'etiquetar': case 'quitar_etiqueta': return [m.etiqueta, a.etiqueta || 'Elegí la etiqueta…'];
+    case 'campo': {
+      if (!a.campo) return [m.etiqueta, 'Elegí el campo…'];
+      const modo = a.modo ?? 'fijar';
+      const v = modo === 'borrar' ? 'borrar el valor'
+        : modo === 'sumar' ? `+ ${Number(a.cantidad) || 0}` : modo === 'restar' ? `− ${Number(a.cantidad) || 0}`
+        : modo === 'hoy' ? (Number(a.dias) ? `hoy ${Number(a.dias) > 0 ? '+' : '−'} ${Math.abs(Number(a.dias))} días` : 'la fecha de hoy')
+        : modo === 'respuesta' ? 'lo último que escribió' : modo === 'copiar' ? `lo de «${a.desde || '…'}»`
+        : (verValor(a.valor) ? conVariables(verValor(a.valor)) : '…');
+      return [m.etiqueta, `${campo} = ${v}`];
+    }
+    case 'borrar_campo': return ['Borrar campo de usuario', campo || '…'];
+    case 'sumar': return [m.etiqueta, `${Number(a.cantidad) >= 0 ? '+' : ''}${Number(a.cantidad) || 0} a «${a.campo || 'puntos'}»`];
+    case 'nota': return [m.etiqueta, conVariables(String(a.texto ?? '')) || 'Escribí la nota…'];
+    case 'iniciar_flujo': return [m.etiqueta, (ctx.flujos ?? []).find((f) => f.id === a.flujo_id)?.nombre ?? (a.flujo_id ? '⚠ Esa automatización ya no existe' : 'Elegí cuál…')];
+    case 'detener_flujo': return [m.etiqueta, a.flujo_id ? ((ctx.flujos ?? []).find((f) => f.id === a.flujo_id)?.nombre ?? '⚠ Ya no existe') : 'Todas las demás'];
+    default: return [m.etiqueta, resumen({ ...a, id: '' }, ctx)];
   }
+}
+
+/** Una línea por acción (para listas cortas). */
+function describirAccion(a: any, ctx: Ctx): string {
+  const [t, v] = partesAccion(a, ctx);
+  return v ? `${t}: ${v}` : t;
 }
 
 // ---------------------------------------------------------------------
@@ -86,90 +108,164 @@ type DatosNodo = {
   /** Disparador: miniatura de la publicación y versiones de la respuesta pública. */
   miniatura?: string | null;
   publicas?: number;
+  /** Disparador: todavía no se eligió / detalle (palabra, publicación) / es de Instagram. */
+  sinDisparo?: boolean;
+  detalle?: string;
+  ig?: boolean;
+  /** Disparador: categoría («Comentarios de publicaciones o reels»). */
+  cat?: string;
+  /** Primer mensaje que, por venir de un comentario, sale después de un mensaje de apertura. */
+  apertura?: boolean;
+  /** Mostrar los avisos (solo después de intentar guardar o activar con algo mal). */
+  avisos?: boolean;
 };
 
-const estiloPunto = (color: string): React.CSSProperties => ({
-  width: 13, height: 13, background: color, border: '2.5px solid var(--surface-1, #fff)',
+/** Punto de conexión: lleno si ya sale una flecha, hueco si está libre (como ManyChat). */
+const estiloPunto = (conectado = true, color = '#8a96a8'): React.CSSProperties => ({
+  width: 14, height: 14, background: conectado ? color : 'var(--surface-1, #fff)', border: `2.5px solid ${conectado ? 'var(--surface-1, #fff)' : color}`,
+  boxShadow: conectado ? '0 0 0 1px rgba(16,24,40,.08)' : 'none',
 });
+const estiloEntrada: React.CSSProperties = { width: 10, height: 10, background: '#8a96a8', border: '2px solid var(--surface-1, #fff)', left: 0 };
 
-function BotonMas({ onClick }: { onClick: () => void }) {
+function BotonMas({ onClick, derecha = -40 }: { onClick: () => void; derecha?: number }) {
   return (
     <button onClick={(e) => { e.stopPropagation(); onClick(); }} title="Agregar el paso siguiente"
-      className="nodrag nopan absolute -right-9 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full border text-[14px] leading-none hover:scale-110"
-      style={{ background: 'var(--surface-1)', borderColor: 'var(--baseline)', color: 'var(--text-secondary)' }}>+</button>
+      className="nodrag nopan absolute top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[15px] leading-none opacity-70 shadow-sm hover:scale-110 hover:opacity-100"
+      style={{ right: derecha, background: 'var(--surface-1)', color: 'var(--text-secondary)', border: '1px solid var(--border-hairline)' }}>+</button>
   );
 }
 
-function Caja({ d, selected, color, ancho = 260, children }: { d: DatosNodo; selected?: boolean; color: string; ancho?: number; children: React.ReactNode }) {
+/** Rayo (disparador y acciones), dibujado como en ManyChat. */
+function IconoRayo({ tam = 20, color = 'currentColor' }: { tam?: number; color?: string }) {
   return (
-    <div className="relative text-[12px]" style={{
-      width: ancho, background: 'var(--surface-1)', borderRadius: 12,
-      borderWidth: '1.5px 1.5px 1.5px 5px',
-      borderStyle: d.suelto ? 'dashed dashed dashed solid' : 'solid',
-      borderColor: (() => { const c = d.marcado ? 'var(--status-critical)' : d.advertido ? 'var(--status-warning)' : selected ? 'var(--series-1)' : 'var(--border-hairline)'; return `${c} ${c} ${c} ${color}`; })(),
-      boxShadow: d.enRecorrido ? '0 0 0 4px rgba(12,163,12,.30)' : selected ? '0 0 0 4px rgba(42,120,214,.18)' : '0 1px 3px rgba(0,0,0,.08)',
-      opacity: d.suelto ? 0.55 : 1,
+    <svg width={tam} height={tam} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" />
+    </svg>
+  );
+}
+
+/** Tarjeta de un paso: blanca, sin bordes de color, grande y legible (como ManyChat). */
+function Caja({ d, selected, ancho = ANCHO_NODO, children }: { d: DatosNodo; selected?: boolean; ancho?: number; children: React.ReactNode }) {
+  const anillo = d.marcado ? 'var(--status-critical)' : d.advertido ? 'var(--status-warning)' : selected ? 'var(--series-1)' : null;
+  return (
+    <div className="relative text-[13.5px] leading-snug" style={{
+      width: ancho, background: 'var(--surface-1)', borderRadius: 22,
+      boxShadow: [
+        anillo ? `0 0 0 2.5px ${anillo}` : null,
+        d.enRecorrido ? '0 0 0 5px rgba(12,163,12,.28)' : null,
+        '0 1px 2px rgba(16,24,40,.05)', '0 8px 24px rgba(16,24,40,.08)',
+      ].filter(Boolean).join(', '),
+      opacity: d.suelto ? 0.6 : 1,
     }}>
       {d.conteo !== undefined && (
-        <div className="absolute -top-2.5 right-2 rounded border border-[var(--border-hairline)] px-1.5 text-[10px] font-medium text-[var(--text-secondary)] cifras"
-          style={{ background: 'var(--surface-1)' }} title="Personas que pasaron por este paso (últimos 30 días)">👥 {d.conteo}</div>
+        <div className="absolute -top-3 right-4 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] shadow-sm cifras"
+          style={{ background: 'var(--surface-1)', border: '1px solid var(--border-hairline)' }} title="Personas que pasaron por este paso (últimos 30 días)">👥 {d.conteo}</div>
       )}
       {children}
-      {d.suelto && <div className="px-3 pb-1.5 text-[10px] text-[var(--text-muted)]">Sin conectar: ninguna flecha llega acá, no se ejecuta</div>}
-      {d.advertido && !d.marcado && <div className="px-3 pb-1.5 text-[10px]" style={{ color: 'var(--status-warning)' }}>⚠ Revisá este paso (tocalo para ver por qué)</div>}
+      {d.suelto && d.avisos && <div className="px-4 pb-3 text-[11.5px] text-[var(--text-muted)]">Sin conectar: ninguna flecha llega acá, no se ejecuta</div>}
+      {d.advertido && !d.marcado && <div className="px-4 pb-3 text-[11.5px]" style={{ color: 'var(--status-warning)' }}>⚠ Revisá este paso (tocalo para ver por qué)</div>}
     </div>
   );
 }
 
-function Titulo({ p }: { p: Paso }) {
-  const m = NODOS[p.tipo] ?? { icono: '•', etiqueta: p.tipo };
-  return <div className="px-3 pt-2.5 text-[12px] font-semibold">{m.icono} {m.etiqueta}</div>;
+/** Cabecera con banda de color suave (Acciones, Condición, Pausa…), como ManyChat. */
+const TINTE: Record<string, { fondo: string; tinta: string }> = {
+  acciones: { fondo: '#f9c74f', tinta: '#c2410c' },
+  condicion: { fondo: '#7cc4f4', tinta: '#1d6fb8' },
+  router: { fondo: '#a8b4c4', tinta: '#475569' },
+  espera: { fondo: '#c3cad4', tinta: '#4b5563' },
+  pregunta: { fondo: '#f4a99a', tinta: '#c2410c' },
+  paso: { fondo: '#c3cad4', tinta: '#4b5563' },
+};
+function Cabecera({ tipo, icono, titulo }: { tipo: keyof typeof TINTE | string; icono: React.ReactNode; titulo: string }) {
+  const t = TINTE[tipo] ?? TINTE.paso;
+  return (
+    <div className="flex items-center gap-2.5 px-4 py-3" style={{ background: `color-mix(in srgb, ${t.fondo} 38%, var(--surface-1))`, borderRadius: '22px 22px 0 0', color: t.tinta }}>
+      <span className="flex items-center text-[17px]">{icono}</span>
+      <span className="truncate text-[15px] font-semibold text-[var(--text-primary)]">{titulo}</span>
+    </div>
+  );
+}
+
+/** Salida «Siguiente paso» (texto a la derecha y el punto en el borde). */
+function FilaSalida({ d, id, children }: { d: DatosNodo; id: string; children: React.ReactNode }) {
+  const libre = !d.conectadas.includes(id);
+  return (
+    <div className="relative flex min-h-[40px] items-center justify-end px-4 py-2 text-right text-[13px] text-[var(--text-secondary)]">
+      {children}
+      <Handle type="source" position={Position.Right} id={id} style={estiloPunto(!libre)} />
+      {libre && <BotonMas onClick={() => d.onMas(id)} />}
+    </div>
+  );
 }
 
 const NodoInicio = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const d = data;
   return (
-    <div className="relative text-[12px]" style={{
-      width: 250, background: 'var(--surface-1)', borderRadius: 14, border: '2px solid var(--status-good)',
-      boxShadow: d.enRecorrido ? '0 0 0 4px rgba(12,163,12,.30)' : selected ? '0 0 0 4px rgba(12,163,12,.2)' : '0 1px 3px rgba(0,0,0,.08)',
-    }}>
-      <div className="px-3 pt-2.5 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--status-good)' }}>⚡ Cuando…</div>
-      <div className="flex items-start gap-2 px-3 pb-3 pt-1">
-        {d.miniatura && <img src={d.miniatura} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />}
-        <div className="min-w-0 text-[13px] font-medium leading-snug">{d.disparo}</div>
+    <Caja d={{ ...d, suelto: false }} selected={selected}>
+      <div className="flex items-center gap-2.5 px-4 pt-4">
+        <IconoRayo tam={22} />
+        <span className="text-[15px] font-semibold">Cuando…</span>
       </div>
-      {!!d.publicas && <div className="border-t border-[var(--border-hairline)] px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">💭 Responde el comentario en público{d.publicas > 1 ? ` (${d.publicas} versiones)` : ''}</div>}
-      <Handle type="source" position={Position.Right} id="out" style={estiloPunto('var(--status-good)')} />
-      {!d.conectadas.includes('out') && <BotonMas onClick={() => d.onMas('out')} />}
-    </div>
+      {d.sinDisparo ? (
+        <div className="px-4 pt-2">
+          <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">Un disparador es un evento que inicia tu automatización. Hacé clic para añadir uno.</p>
+          <div className="mt-3 rounded-xl border-2 border-dashed py-3 text-center text-[14px] font-medium" style={{ borderColor: 'var(--series-1)', color: 'var(--series-1)' }}>+ Nuevo disparador</div>
+        </div>
+      ) : (
+        <div className="px-4 pt-3">
+          <div className="flex items-start gap-3 rounded-2xl p-3" style={{ background: 'var(--surface-2, #f4f4f2)' }}>
+            {d.ig ? <LogoInstagram tam={30} /> : null}
+            <div className="min-w-0 flex-1">
+              {d.cat && <div className="text-[12px] text-[var(--text-muted)]">{d.cat}</div>}
+              <div className="text-[14px] font-medium leading-snug">{d.disparo}</div>
+              {d.detalle && <div className="mt-1 truncate text-[12.5px] text-[var(--text-secondary)]">{d.detalle}</div>}
+            </div>
+            {d.miniatura && <img src={d.miniatura} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />}
+          </div>
+          {!!d.publicas && <div className="mt-2 px-1 text-[12.5px] text-[var(--text-secondary)]">💭 Responde el comentario en público{d.publicas > 1 ? ` (${d.publicas} versiones)` : ''}</div>}
+        </div>
+      )}
+      <FilaSalida d={d} id="out">Entonces</FilaSalida>
+    </Caja>
   );
 });
+
+/** Logo de Instagram (como en ManyChat): círculo con degradé y la cámara en blanco. */
+export function LogoInstagram({ tam = 28 }: { tam?: number }) {
+  const id = `ig${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  return (
+    <svg width={tam} height={tam} viewBox="0 0 48 48" aria-hidden className="shrink-0">
+      <defs>
+        <linearGradient id={id} x1="0.9" y1="0" x2="0.15" y2="1">
+          <stop offset="0" stopColor="#7a38f5" />
+          <stop offset="0.35" stopColor="#d22ac2" />
+          <stop offset="0.68" stopColor="#ff3d6e" />
+          <stop offset="1" stopColor="#ffaa45" />
+        </linearGradient>
+      </defs>
+      <circle cx="24" cy="24" r="24" fill={`url(#${id})`} />
+      <rect x="13.5" y="13.5" width="21" height="21" rx="6.5" fill="none" stroke="#fff" strokeWidth="2.6" />
+      <circle cx="24" cy="24" r="5" fill="none" stroke="#fff" strokeWidth="2.6" />
+      <circle cx="30" cy="18" r="1.5" fill="#fff" />
+    </svg>
+  );
+}
 
 const NodoPaso = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const d = data;
   const m = NODOS[d.paso.tipo] ?? NODOS.enviar_dm;
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={m.color}>
-        <Titulo p={d.paso} />
-        <div className="px-3 pb-2.5 pt-1"><div className="line-clamp-3 whitespace-pre-wrap text-[11px] text-[var(--text-secondary)]">{resumen(d.paso, d.ctx)}</div></div>
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <Cabecera tipo={d.paso.tipo === 'esperar' ? 'espera' : 'paso'} icono={m.icono} titulo={m.etiqueta} />
+        <div className="px-4 pt-3"><div className="line-clamp-3 whitespace-pre-wrap text-[13.5px]">{resumen(d.paso, d.ctx)}</div></div>
+        <FilaSalida d={d} id="out">Siguiente paso</FilaSalida>
       </Caja>
-      <Handle type="source" position={Position.Right} id="out" style={estiloPunto(m.color)} />
-      {!d.conectadas.includes('out') && <BotonMas onClick={() => d.onMas('out')} />}
     </div>
   );
 });
-
-function FilaSalida({ d, id, color, children }: { d: DatosNodo; id: string; color: string; children: React.ReactNode }) {
-  return (
-    <div className="relative border-t border-[var(--border-hairline)] px-3 py-1.5 text-[11px]">
-      {children}
-      <Handle type="source" position={Position.Right} id={id} style={{ ...estiloPunto(color), right: -7 }} />
-      {!d.conectadas.includes(id) && <BotonMas onClick={() => d.onMas(id)} />}
-    </div>
-  );
-}
 
 const NodoEspera = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const d = data;
@@ -179,12 +275,12 @@ const NodoEspera = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const agenda = p.tipo === 'esperar_agenda';
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={m.color}>
-        <Titulo p={p} />
-        <div className="px-3 pb-2 pt-1 text-[11px] text-[var(--text-secondary)]">{resumen(p, d.ctx)}</div>
-        <FilaSalida d={d} id="out" color="var(--status-good)">{agenda ? '📅 Si agenda' : '✍️ Si responde'}</FilaSalida>
-        <FilaSalida d={d} id="sin" color="var(--status-warning)">⏰ Si no {agenda ? 'agenda' : 'responde'} en {fmtMin(Number(p.limite_min))}</FilaSalida>
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <Cabecera tipo="espera" icono={m.icono} titulo={m.etiqueta} />
+        <div className="px-4 pt-3 text-[13.5px]">{resumen(p, d.ctx)}</div>
+        <FilaSalida d={d} id="out">{agenda ? '📅 Si agenda' : '✍️ Si responde'}</FilaSalida>
+        <FilaSalida d={d} id="sin">⏰ Si no {agenda ? 'agenda' : 'responde'} en {fmtMin(Number(p.limite_min))}</FilaSalida>
       </Caja>
     </div>
   );
@@ -195,16 +291,14 @@ const NodoPregunta = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const p = d.paso;
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={NODOS.pregunta.color}>
-        <Titulo p={p} />
-        <div className="px-3 pb-2 pt-1"><div className="line-clamp-3 whitespace-pre-wrap text-[11px] text-[var(--text-secondary)]">{conVariables(p.texto || '') || 'Escribí la pregunta…'}</div></div>
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <Cabecera tipo="pregunta" icono="❓" titulo="Pregunta con botones" />
+        <div className="px-4 pt-3"><div className="line-clamp-3 whitespace-pre-wrap rounded-xl px-3.5 py-2.5" style={{ background: 'var(--surface-2, #f4f4f2)' }}>{conVariables(p.texto || '') || 'Escribí la pregunta…'}</div></div>
         {(p.opciones ?? []).map((o: any, j: number) => (
-          <FilaSalida key={o.id} d={d} id={`op:${o.id}`} color={NODOS.pregunta.color}>
-            👉 {o.titulo || `Botón ${j + 1}`}
-          </FilaSalida>
+          <FilaSalida key={o.id} d={d} id={`op:${o.id}`}>{o.titulo || `Botón ${j + 1}`}</FilaSalida>
         ))}
-        {p.limite_min ? <FilaSalida d={d} id="sin" color="var(--status-warning)">⏰ Si no toca nada en {fmtMin(Number(p.limite_min))}</FilaSalida> : null}
+        {p.limite_min ? <FilaSalida d={d} id="sin">⏰ Si no toca nada en {fmtMin(Number(p.limite_min))}</FilaSalida> : null}
       </Caja>
     </div>
   );
@@ -214,12 +308,12 @@ const NodoCondicion = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const d = data;
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={NODOS.condicion.color}>
-        <Titulo p={d.paso} />
-        <div className="px-3 pb-2 pt-1 text-[11px] text-[var(--text-secondary)]">{describirCondicion(d.paso)}</div>
-        <FilaSalida d={d} id="si" color="var(--status-good)">✅ Sí</FilaSalida>
-        <FilaSalida d={d} id="no" color="var(--status-critical)">❌ No</FilaSalida>
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <Cabecera tipo="condicion" icono="🔀" titulo="Condición" />
+        <div className="px-4 pt-3 text-[13.5px]">{describirCondicion(d.paso)}</div>
+        <FilaSalida d={d} id="si"><span style={{ color: 'var(--status-good)' }}>✓</span>&nbsp;Sí, se cumple</FilaSalida>
+        <FilaSalida d={d} id="no"><span style={{ color: 'var(--status-critical)' }}>✕</span>&nbsp;No se cumple</FilaSalida>
       </Caja>
     </div>
   );
@@ -256,13 +350,13 @@ const NodoRouter = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const pct = porcentajes(p);
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={NODOS.router.color}>
-        <Titulo p={p} />
-        <div className="px-3 pb-2 pt-1 text-[11px] text-[var(--text-secondary)]">{p.modo === 'pesos' ? 'Reparte según el %' : 'Reparte al azar, parejo'}</div>
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <Cabecera tipo="router" icono="🎲" titulo="Aleatorizador" />
+        <div className="px-4 pt-3 text-[13px] text-[var(--text-secondary)]">{p.modo === 'pesos' ? 'Reparte según el %' : 'Reparte al azar, parejo'}</div>
         {(p.ramas ?? []).map((r: any, j: number) => (
-          <FilaSalida key={r.id} d={d} id={`ra:${r.id}`} color={NODOS.router.color}>
-            {r.nombre || `Rama ${j + 1}`} <span className="cifras text-[var(--text-muted)]">· {pct[j]} %</span>
+          <FilaSalida key={r.id} d={d} id={`ra:${r.id}`}>
+            {r.nombre || `Rama ${j + 1}`}&nbsp;<span className="cifras text-[var(--text-muted)]">· {pct[j]} %</span>
           </FilaSalida>
         ))}
       </Caja>
@@ -273,15 +367,15 @@ const NodoRouter = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
 /** Cómo se ve un bloque dentro de la caja del mensaje (como ManyChat). */
 function VistaBloque({ b, ctx }: { b: any; ctx: Ctx }) {
   if (b.tipo === 'texto') {
-    return <div className="line-clamp-4 whitespace-pre-wrap rounded-lg px-2.5 py-1.5 text-[11px] leading-snug" style={{ background: 'var(--surface-2, #f1f1ef)' }}>{conVariables(String(b.texto ?? '')) || <span className="text-[var(--text-muted)]">Escribí el texto…</span>}</div>;
+    return <div className="line-clamp-5 whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[14px] leading-snug" style={{ background: 'var(--surface-2, #f4f4f2)' }}>{conVariables(String(b.texto ?? '')) || <span className="text-[var(--text-muted)]">Escribí el texto…</span>}</div>;
   }
-  if (b.tipo === 'retraso') return <div className="text-center text-[10px] text-[var(--text-muted)]">⏱️ escribiendo… {Number(b.segundos) || 3} s</div>;
+  if (b.tipo === 'retraso') return <div className="py-0.5 text-center text-[12px] text-[var(--text-muted)]">⏱️ escribiendo… {Number(b.segundos) || 3} s</div>;
   const m = BLOQUES.find((x) => x.tipo === b.tipo);
   const rec = b.recurso_id ? ctx.recursos.find((r) => r.id === b.recurso_id) : null;
-  const nombre = b.tipo === 'enlace' ? (b.titulo || b.url) : b.tipo === 'calendario' ? (b.calendario_id ? 'Mi calendario (link personal)' : b.url) : (rec?.nombre ?? b.nombre ?? b.url);
+  const nombre = b.tipo === 'enlace' ? (b.titulo || b.url) : b.tipo === 'calendario' ? (b.calendario_id ? 'Mi calendario (link personal)' : (b.kunfu ? 'KunfuCalendar' : b.url)) : (rec?.nombre ?? b.nombre ?? b.url);
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-1.5 text-[11px]" style={{ borderColor: 'var(--border-hairline)' }}>
-      <span className="text-[14px]">{m?.icono ?? '📎'}</span>
+    <div className="flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-[13.5px]" style={{ background: 'var(--surface-2, #f4f4f2)' }}>
+      <span className="text-[17px]">{m?.icono ?? '📎'}</span>
       <span className="min-w-0 flex-1 truncate">{nombre || <span className="text-[var(--text-muted)]">Elegí {m?.etiqueta.toLowerCase() ?? 'el archivo'}…</span>}</span>
     </div>
   );
@@ -291,37 +385,62 @@ const NodoMensaje = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const d = data;
   const p = d.paso;
   const botones: any[] = p.botones ?? [];
-  const color = NODOS.mensaje.color;
+  const deFlujo = botones.filter((b) => !esLink(b));
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={color} ancho={270}>
-        <div className="flex items-center justify-between gap-2 px-3 pt-2.5">
-          <div className="min-w-0">
-            <div className="text-[10px] text-[var(--text-muted)]">Instagram</div>
-            <div className="truncate text-[12px] font-semibold">{p.titulo || (p.espera === 'respuesta' ? 'Pregunta' : 'Enviar mensaje')}</div>
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <div className="flex items-center gap-3 px-4 pt-4">
+          <LogoInstagram tam={34} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] text-[var(--text-muted)]">Instagram</div>
+            <div className="truncate text-[15px] font-semibold">{p.espera === 'respuesta' ? 'Pregunta' : 'Enviar mensaje'}</div>
           </div>
-          {d.primero && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium" style={{ background: 'color-mix(in srgb, var(--series-1) 12%, transparent)', color: 'var(--series-1)' }}>1er mensaje</span>}
+          {d.primero && <span className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium" style={{ background: 'color-mix(in srgb, var(--series-1) 12%, transparent)', color: 'var(--series-1)' }}>1er mensaje</span>}
         </div>
-        <div className="space-y-1.5 px-3 pb-2.5 pt-2">
+        {d.apertura && <div className="px-4 pt-2 text-[12px] text-[var(--text-muted)]">👋 Antes va el mensaje de apertura con su botón</div>}
+        <div className="space-y-2 px-4 pt-3">
           {(p.bloques ?? []).map((b: any) => <VistaBloque key={b.id} b={b} ctx={d.ctx} />)}
-          {!(p.bloques ?? []).length && <div className="text-[11px] text-[var(--text-muted)]">Tocá para armar el mensaje…</div>}
-          {p.espera === 'respuesta' && !botones.length && (
-            <div className="rounded-lg border border-dashed px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]" style={{ borderColor: 'var(--border-hairline)' }}>
+          {!(p.bloques ?? []).length && <div className="text-[13px] text-[var(--text-muted)]">Tocá para armar el mensaje…</div>}
+          {p.espera === 'respuesta' && !deFlujo.length && (
+            <div className="rounded-2xl border border-dashed px-3.5 py-2.5 text-[13px] text-[var(--text-secondary)]" style={{ borderColor: 'var(--border-hairline)' }}>
               ✍️ Esperando su respuesta{p.guardar_en ? ` (se guarda en ${String(p.guardar_en).replace(/^campo:/, '')})` : ''}…
             </div>
           )}
         </div>
-        {botones.map((b: any, j: number) => (
-          <FilaSalida key={b.id} d={d} id={`bo:${b.id}`} color={color}>
-            <div className="rounded-md border py-1 text-center font-medium" style={{ borderColor: 'var(--border-hairline)' }}>{b.titulo || `Botón ${j + 1}`}</div>
-            {b.campo && <div className="mt-0.5 truncate text-center text-[10px] text-[var(--text-muted)]">🗂️ {b.campo} → {verValor(b.valor)}</div>}
-          </FilaSalida>
-        ))}
-        {!botones.length && <FilaSalida d={d} id="out" color={p.espera === 'respuesta' ? 'var(--status-good)' : color}>{p.espera === 'respuesta' ? '✅ Si responde' : <span className="text-[var(--text-muted)]">Siguiente paso</span>}</FilaSalida>}
-        {p.limite_min && (botones.length || p.espera === 'respuesta')
-          ? <FilaSalida d={d} id="sin" color="var(--status-warning)">⏰ Si no {botones.length ? 'toca ningún botón' : 'responde'} en {fmtMin(Number(p.limite_min))}</FilaSalida>
-          : null}
+        {botones.length > 0 && <div className="pt-1" />}
+        {botones.map((b: any, j: number) => {
+          const id = `bo:${b.id}`;
+          const idAcc = `ba:${b.id}`;
+          const libre = !d.conectadas.includes(id);
+          const libreAcc = !d.conectadas.includes(idAcc);
+          return (
+            <div key={b.id} className="px-4 pt-2">
+              <div className="relative">
+                <div className="flex items-center justify-center gap-1.5 rounded-xl border-[1.5px] px-3 py-2 text-center text-[14px] font-medium" style={{ borderColor: 'var(--border-hairline)' }}>
+                  {esLink(b) && <span title={b.url}>🔗</span>}<span className="truncate">{b.titulo || `Botón ${j + 1}`}</span>
+                </div>
+                {!esLink(b) && (
+                  <>
+                    <Handle type="source" position={Position.Right} id={id} style={{ ...estiloPunto(!libre), right: -16 }} />
+                    {libre && <BotonMas derecha={-56} onClick={() => d.onMas(id)} />}
+                  </>
+                )}
+              </div>
+              {!esLink(b) && (
+                <div className="relative flex items-center justify-end pt-1 text-[11.5px]" style={{ color: '#c2410c' }}>
+                  <span className="flex items-center gap-1 opacity-80"><IconoRayo tam={12} color="#c2410c" /> {libreAcc ? 'Acciones al tocarlo' : 'Acciones'}</span>
+                  <Handle type="source" position={Position.Right} id={idAcc} style={{ ...estiloPunto(!libreAcc, '#f59e0b'), width: 11, height: 11, right: -16 }} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {botones.length > 0 && <div className="pt-1" />}
+        {!deFlujo.length && <FilaSalida d={d} id="out">{p.espera === 'respuesta' ? '✅ Si responde' : 'Siguiente paso'}</FilaSalida>}
+        {p.limite_min && (deFlujo.length || p.espera === 'respuesta')
+          ? <FilaSalida d={d} id="sin">⏰ Si no {deFlujo.length ? 'toca ningún botón' : 'responde'} en {fmtMin(Number(p.limite_min))}</FilaSalida>
+          : (deFlujo.length ? <div className="pb-3" /> : null)}
       </Caja>
     </div>
   );
@@ -330,17 +449,25 @@ const NodoMensaje = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
 const NodoAcciones = memo(({ data, selected }: NodeProps<Node<DatosNodo>>) => {
   const d = data;
   const p = d.paso;
-  const color = NODOS.acciones.color;
+  const acciones: any[] = p.acciones ?? [];
   return (
     <div className="relative">
-      <Handle type="target" position={Position.Left} id="in" style={estiloPunto('var(--baseline)')} />
-      <Caja d={d} selected={selected} color={color} ancho={250}>
-        <div className="px-3 pt-2.5 text-[12px] font-semibold">⚡ {p.titulo || 'Acciones'}</div>
-        <div className="space-y-0.5 px-3 pb-2 pt-1 text-[11px] text-[var(--text-secondary)]">
-          {(p.acciones ?? []).map((a: any) => <div key={a.id} className="truncate">{describirAccion(a, d.ctx)}</div>)}
-          {!(p.acciones ?? []).length && <div className="text-[var(--text-muted)]">Tocá para elegir las acciones…</div>}
+      <Handle type="target" position={Position.Left} id="in" style={estiloEntrada} />
+      <Caja d={d} selected={selected}>
+        <Cabecera tipo="acciones" icono={<IconoRayo tam={20} color="#e8590c" />} titulo="Acciones" />
+        <div className="px-4 pt-2">
+          {acciones.map((a: any) => {
+            const [t, v] = partesAccion(a, d.ctx);
+            return (
+              <div key={a.id} className="border-b py-2.5 last:border-b-0" style={{ borderColor: 'var(--border-hairline)' }}>
+                <div className="text-[12.5px] text-[var(--text-muted)]">{t}</div>
+                <div className="truncate text-[14px]">{v}</div>
+              </div>
+            );
+          })}
+          {!acciones.length && <div className="py-2.5 text-[13px] text-[var(--text-muted)]">Tocá para elegir las acciones…</div>}
         </div>
-        <FilaSalida d={d} id="out" color={color}><span className="text-[var(--text-muted)]">Siguiente paso</span></FilaSalida>
+        <FilaSalida d={d} id="out">Siguiente paso</FilaSalida>
       </Caja>
     </div>
   );
@@ -367,6 +494,8 @@ export interface PropsPizarra {
   conteos?: Record<string, number> | null;
   /** Pedido de afuera para seleccionar y centrar un paso (n cambia en cada pedido). */
   enfocar?: { id: string; n: number } | null;
+  /** Mostrar los avisos en los pasos (solo cuando la persona intentó guardar o activar con algo mal). */
+  avisos?: boolean;
 }
 
 export default function Pizarra(props: PropsPizarra) {
@@ -389,14 +518,14 @@ function useModoColor() {
   return modo;
 }
 
-function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], notas = {}, enfocar, conteos }: PropsPizarra) {
+function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], notas = {}, enfocar, conteos, avisos = false }: PropsPizarra) {
   const rf = useReactFlow();
   const aviso = useAviso();
   const movil = useEsMovil(768);
   const modo = useModoColor();
   const listos = useNodesInitialized();
   const caja = useRef<HTMLDivElement>(null);
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(() => (form.disparo ? null : 'inicio'));
   const [selFlecha, setSelFlecha] = useState<string | null>(null);
   const [paleta, setPaleta] = useState<null | { desde?: { nodo: string; salida: string }; pos?: { x: number; y: number } }>(null);
   const nodos: Paso[] = form.pasos;
@@ -405,8 +534,10 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
   // Flujos guardados con flechas rotas (p. ej. a un paso borrado): se arreglan al abrir.
   useEffect(() => { if (sanear(nodos) !== nodos) setNodos((ns) => ns); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const sinDisparo = !form.disparo;
+  const trigger = TRIGGERS.find((t) => t.v === form.disparo);
   const disp = DISPAROS.find((d) => d.v === form.disparo) ?? DISPAROS[0];
-  const textoDisparo = `${disp.icono} ${disp.t}${disp.palabra && form.palabra_clave ? ` «${form.palabra_clave}»` : ''}`;
+  const textoDisparo = sinDisparo ? '' : trigger ? trigger.t : `${disp.icono} ${disp.t}`;
   const vivos = useMemo(() => alcanzables(nodos), [nodos]);
   const enRecorrido = useMemo(() => new Set(recorrido), [recorrido]);
   const tramosRecorrido = useMemo(() => {
@@ -422,6 +553,11 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
   const contenidoDisparo = form.contenido_id && (form.disparo === 'comentario' || form.disparo === 'historia') ? ctx.contenidos.find((c: any) => c.id === form.contenido_id) : null;
   const miniatura = contenidoDisparo ? miniaturaDe(contenidoDisparo) : null;
   const publicas = form.disparo === 'comentario' ? ((nodos.find((n) => n.tipo === 'inicio')?.respuesta_publica ?? []) as string[]).filter((x) => String(x).trim()).length : 0;
+  const palabraDisparo = String(form.palabra_clave ?? '').trim();
+  const detalleDisparo = sinDisparo ? '' : [
+    palabraDisparo && disp.palabra ? `«${palabraDisparo}»` : trigger ? CUALQUIERA[form.disparo] : '',
+    contenidoDisparo ? 'en una publicación' : '',
+  ].filter(Boolean).join(' · ');
 
   const desconectar = useCallback((origen: string, salida: string) => setNodos((ns) => conectar(ns, origen, salida, null)), [setNodos]);
 
@@ -433,11 +569,13 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
         if (!destino || !ids.has(destino)) continue;
         const id = `${n.id}|${salida}`;
         const pintada = tramosRecorrido.has(`${n.id}>${destino}`);
+        const deAccion = salida.startsWith('ba:');
+        const color = pintada ? '#0ca30c' : deAccion ? '#f59e0b' : '#8a96a8';
         out.push({
           id, source: n.id, sourceHandle: salida.startsWith('y:') ? 'out' : salida, target: destino, targetHandle: 'in', type: 'borrable',
           selected: selFlecha === id, animated: pintada,
-          style: { stroke: pintada ? '#0ca30c' : '#9a9a94', strokeWidth: pintada ? 2.6 : 1.8 },
-          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: pintada ? '#0ca30c' : '#9a9a94' },
+          style: { stroke: color, strokeWidth: pintada ? 2.6 : 2, ...(deAccion && !pintada ? { strokeDasharray: '6 5' } : {}) },
+          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color },
           data: { onBorrar: () => { desconectar(n.id, salida); setSelFlecha(null); } },
         });
       }
@@ -457,11 +595,13 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
     enRecorrido: enRecorrido.has(n.id) || (n.tipo === 'inicio' && recorrido.length > 0),
     suelto: n.tipo !== 'inicio' && !vivos.has(n.id),
     conectadas: conectadasDe.get(n.id) ?? [],
-    onMas: (salida: string) => { setPaleta({ desde: { nodo: n.id, salida } }); setSel(null); },
+    onMas: (salida: string) => { if (salida.startsWith('ba:')) agregarRef.current('acciones', undefined, { nodo: n.id, salida }); else { setPaleta({ desde: { nodo: n.id, salida } }); setSel(null); } },
     conteo: conteos ? (n.tipo === 'inicio' ? (conteos.__total ?? 0) : (conteos[n.id] ?? 0)) : undefined,
     primero: primeros.has(n.id),
-    ...(n.tipo === 'inicio' ? { miniatura, publicas } : {}),
-  }), [ctx, textoDisparo, marcadosSet, advertidosSet, enRecorrido, recorrido.length, vivos, conectadasDe, conteos, primeros, miniatura, publicas]);
+    avisos,
+    ...(n.tipo === 'inicio' ? { miniatura, publicas, sinDisparo, detalle: detalleDisparo, ig: !!trigger, cat: trigger?.cat } : {}),
+    apertura: n.tipo === 'mensaje' && primeros.has(n.id) && form.disparo === 'comentario' && !esApertura(n),
+  }), [ctx, textoDisparo, marcadosSet, advertidosSet, enRecorrido, recorrido.length, vivos, conectadasDe, conteos, primeros, miniatura, publicas, avisos, sinDisparo, detalleDisparo, trigger]);
 
   // Estado propio de React Flow (medidas, arrastre, selección) sincronizado
   // con los pasos del flujo, que son la fuente de verdad.
@@ -587,14 +727,17 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
     return rf.getNode(n.id)?.measured?.height ?? altoEstimado(n);
   }
 
-  function agregar(tipo: string, pos?: { x: number; y: number }) {
-    const desde = paleta?.desde;
+  function agregar(tipo: string, pos?: { x: number; y: number }, desdeDado?: { nodo: string; salida: string }) {
+    const desde = desdeDado ?? paleta?.desde;
     let p = pos ?? paleta?.pos;
     if (!p) {
       if (desde) {
         const o = nodos.find((n) => n.id === desde.nodo);
         const i = Math.max(0, salidas(o ?? { id: '', tipo: 'x' }).findIndex(([s]) => s === desde.salida));
-        p = lugarLibre(nodos, { x: (o?.x ?? 0) + 340, y: (o?.y ?? 0) + i * 70 }, altoReal);
+        // Las acciones de un botón van abajo y a la derecha del mensaje, cerca del botón.
+        p = desde.salida.startsWith('ba:')
+          ? lugarLibre(nodos, { x: (o?.x ?? 0) + ANCHO_NODO + 100, y: (o?.y ?? 0) + altoReal(o!) + 40 }, altoReal)
+          : lugarLibre(nodos, { x: (o?.x ?? 0) + 420, y: (o?.y ?? 0) + i * 70 }, altoReal);
       } else {
         p = lugarLibre(nodos, centroVisible(), altoReal);
       }
@@ -604,16 +747,24 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
     setNodos((ns) => {
       let r = [...ns, ...nuevos];
       if (desde) r = conectar(r, desde.nodo, desde.salida, n.id);
-      // Primer mensaje: Instagram solo deja seguir escribiendo cuando toca un botón → viene con uno.
-      if (n.tipo === 'mensaje' && !n.espera && form.disparo !== 'manual' && primerosMensajes(r).has(n.id)) {
-        r = r.map((x) => (x.id === n.id ? { ...x, botones: [nuevoBoton('¡Sí, quiero!')], siguiente: undefined } : x));
-      }
       return r;
     });
     setPaleta(null);
     setSel(n.id);
     // Que el paso nuevo quede a la vista (no escondido detrás del panel).
     setTimeout(() => rf.setCenter((n.x ?? 0) + 130, (n.y ?? 0) + 50, { zoom: Math.max(rf.getZoom(), 0.85), duration: 300 }), 40);
+  }
+
+  const agregarRef = useRef(agregar);
+  agregarRef.current = agregar;
+
+  /** «⚡ Acciones al tocarlo»: abre las acciones del botón (o crea el nodo de acciones conectado a él). */
+  function accionesDeBoton(nodoId: string, botonId: string) {
+    const m = nodos.find((n) => n.id === nodoId);
+    const b = (m?.botones ?? []).find((x: any) => x.id === botonId);
+    const existente = b?.acciones && nodos.find((n) => n.id === b.acciones);
+    if (existente) { setSel(existente.id); setPaleta(null); centrarEn(existente.id); return; }
+    agregar('acciones', undefined, { nodo: nodoId, salida: `ba:${botonId}` });
   }
 
   function onDrop(e: React.DragEvent) {
@@ -664,6 +815,8 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
             if (salida === 'out' && origen.siguiente) salida = 'mas';
             const t = 'changedTouches' in ev ? (ev as TouchEvent).changedTouches[0] : (ev as MouseEvent);
             const pos = rf.screenToFlowPosition({ x: t.clientX, y: t.clientY });
+            // Desde el conector ⚡ de un botón sale directo un nodo de acciones.
+            if (salida.startsWith('ba:')) { agregar('acciones', { x: pos.x, y: pos.y - 40 }, { nodo: origen.id, salida }); return; }
             setSel(null);
             setPaleta({ desde: { nodo: origen.id, salida }, pos: { x: pos.x, y: pos.y - 40 } });
           }}
@@ -688,13 +841,6 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
               <button onClick={acomodar} className="rounded-md border border-[var(--border-hairline)] px-3 py-1.5 text-[12px] shadow-sm" style={{ background: 'var(--surface-1)' }}>✨ Ordenar</button>
             </div>
           </Panel>
-          {nodos.length <= 1 && (
-            <Panel position="top-center">
-              <div className="mt-12 max-w-[320px] rounded-lg border border-[var(--border-hairline)] p-3 text-center text-[12px] shadow-sm" style={{ background: 'var(--surface-1)' }}>
-                Tocá el <b>+</b> al lado del disparador para agregar el primer paso, o arrastrá pasos desde «+ Paso».
-              </div>
-            </Panel>
-          )}
         </ReactFlow>
       </div>
 
@@ -708,7 +854,7 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
           <div className="p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="text-[13px] font-semibold">
-                {seleccionado.tipo === 'inicio' ? '⚡ Cuando… (disparador)' : seleccionado.tipo === 'mensaje' ? `💬 ${seleccionado.espera === 'respuesta' ? 'Pregunta' : 'Mensaje'} de Instagram` : `${NODOS[seleccionado.tipo]?.icono ?? ''} ${NODOS[seleccionado.tipo]?.etiqueta ?? seleccionado.tipo}`}
+                {seleccionado.tipo === 'inicio' ? (sinDisparo ? 'Elegí el disparador' : 'Cuando… (disparador)') : seleccionado.tipo === 'mensaje' ? `💬 ${seleccionado.espera === 'respuesta' ? 'Pregunta' : 'Mensaje'} de Instagram` : `${NODOS[seleccionado.tipo]?.icono ?? ''} ${NODOS[seleccionado.tipo]?.etiqueta ?? seleccionado.tipo}`}
               </div>
               <button onClick={() => setSel(null)} className="ui-foco flex h-8 w-8 items-center justify-center rounded-full text-[13px] hover:bg-[var(--surface-1)]" aria-label="Cerrar">✕</button>
             </div>
@@ -719,8 +865,9 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
               </div>
             )}
             {seleccionado.tipo === 'inicio'
-              ? <CamposDisparador form={form} setForm={setForm} ctx={ctx} />
-              : <CamposPaso p={seleccionado} onChange={actualizar} primero={primeros.has(seleccionado.id)} ctx={{ ...ctx, generarAgenda: (id) => setNodos((ns) => cadenaAgenda(ns, id, ctx.etapas)) }} />}
+              ? <PanelDisparador form={form} setForm={setForm} ctx={ctx} />
+              : <CamposPaso p={seleccionado} onChange={actualizar} primero={primeros.has(seleccionado.id)} disparo={form.disparo}
+                ctx={{ ...ctx, generarAgenda: (id) => setNodos((ns) => cadenaAgenda(ns, id, ctx.etapas)), accionesDeBoton }} />}
             {/* En compu las flechas se hacen en el lienzo; los desplegables solo en el celular (ahí no se puede arrastrar bien). */}
             {movil && (
               <SiguientePaso p={seleccionado} nodos={nodos} ctx={ctx}
@@ -732,11 +879,6 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
                 <button onClick={() => duplicar(seleccionado.id)} className="ui-foco h-9 rounded-lg border border-[var(--border-hairline)] px-3 text-[12px] hover:bg-[var(--surface-1)]">⧉ Duplicar</button>
                 <BotonConfirmar tamano="sm" onConfirmar={() => eliminarPaso(seleccionado.id)} confirmar="¿Eliminar? Tocá de nuevo">Eliminar paso</BotonConfirmar>
               </div>
-            )}
-            {!movil && (
-              <p className="mt-3 text-[11px] text-[var(--text-muted)]">
-                Para unir pasos, arrastrá desde el punto ● de la derecha de un paso hasta otro. Para quitar una flecha, tocala y apretá ✕.
-              </p>
             )}
           </div>
         )}
@@ -754,7 +896,6 @@ function Paleta({ titulo, alElegir, alCerrar }: { titulo: string; alElegir: (t: 
         <div className="text-[13px] font-semibold">{titulo}</div>
         {alCerrar && <button onClick={alCerrar} className="rounded px-2 py-1 text-[12px] hover:bg-[var(--surface-1)]" aria-label="Cerrar">✕</button>}
       </div>
-      <p className="mb-2 text-[11px] text-[var(--text-muted)]">Elegí uno y lo personalizás adentro. También podés arrastrarlo a la pizarra.</p>
       <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)]" style={{ background: 'var(--surface-1)' }}>
         {PALETA.map((m, i) => (
           <button key={m.clave} draggable onDragStart={(e) => { e.dataTransfer.setData('application/infocrm-paso', m.clave); e.dataTransfer.effectAllowed = 'move'; }}
@@ -777,73 +918,157 @@ function Paleta({ titulo, alElegir, alCerrar }: { titulo: string; alElegir: (t: 
 // Campos del panel (kit: 16 px en el celular → sin zoom en iPhone)
 // ---------------------------------------------------------------------
 
-function CamposDisparador({ form, setForm, ctx }: { form: any; setForm: (f: (x: any) => any) => void; ctx: Ctx }) {
-  const disp = DISPAROS.find((d) => d.v === form.disparo) ?? DISPAROS[0];
-  const palabra = String(form.palabra_clave ?? '').trim();
-  return (
-    <div className="space-y-3">
-      <div>
-        <div className="mb-1.5 text-[12px] font-medium text-[var(--text-secondary)]">¿Cuándo arranca?</div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {DISPAROS.map((d) => {
-            const activo = d.v === form.disparo;
-            return (
-              <button key={d.v} type="button" onClick={() => setForm((f) => ({ ...f, disparo: d.v }))} aria-pressed={activo}
-                className="ui-foco flex min-h-[44px] items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-[12px] leading-tight"
-                style={{ borderColor: activo ? 'var(--series-1)' : 'var(--border-hairline)', background: activo ? 'color-mix(in srgb, var(--series-1) 8%, var(--surface-1))' : 'var(--surface-1)' }}>
-                <span className="w-5 shrink-0 text-center text-[15px]">{d.icono}</span>
-                <span className={activo ? 'font-medium' : ''}>{d.t}</span>
-              </button>
-            );
-          })}
-        </div>
+/** Los únicos disparadores que se pueden elegir (como ManyChat). */
+export const TRIGGERS: Array<{ v: string; cat: string; t: string }> = [
+  { v: 'comentario', cat: 'Comentarios de publicaciones o reels', t: 'El usuario comenta tu publicación o Reel' },
+  { v: 'historia', cat: 'Respuesta a las historias', t: 'El usuario responde a tu historia' },
+  { v: 'dm', cat: 'Mensaje de Instagram', t: 'El usuario envía un mensaje' },
+];
+const CUALQUIERA: Record<string, string> = { comentario: 'Cualquier comentario', historia: 'Cualquier respuesta', dm: 'Cualquier mensaje' };
+type PasoDisparo = 'publicacion' | 'palabra' | 'respuesta';
+const PASOS_DISPARO: Record<string, PasoDisparo[]> = {
+  comentario: ['publicacion', 'palabra', 'respuesta'],
+  historia: ['publicacion', 'palabra'],
+  dm: ['palabra'],
+};
+const TITULO_PASO: Record<string, Record<PasoDisparo, string>> = {
+  comentario: { publicacion: '¿En qué publicación?', palabra: '¿Qué tienen que comentar?', respuesta: 'Respuesta en comentarios' },
+  historia: { publicacion: '¿En qué historia?', palabra: '¿Qué tienen que responder?', respuesta: '' },
+  dm: { publicacion: '', palabra: '¿Qué tienen que escribir?', respuesta: '' },
+};
+
+/**
+ * Panel del disparador: primero se elige cuál (lista), después cada uno tiene
+ * su propio asistente paso a paso (con transición) y al final un resumen.
+ */
+function PanelDisparador({ form, setForm, ctx }: { form: any; setForm: (f: (x: any) => any) => void; ctx: Ctx }) {
+  const pasos = PASOS_DISPARO[form.disparo] ?? [];
+  const [vista, setVista] = useState<'lista' | 'asistente' | 'resumen'>(() => (!form.disparo ? 'lista' : 'resumen'));
+  const [i, setI] = useState(0);
+  const [dir, setDir] = useState<'der' | 'izq'>('der');
+  const ir = (n: number, d: 'der' | 'izq' = 'der') => { setDir(d); setI(n); setVista('asistente'); };
+  const siguiente = () => (i + 1 < pasos.length ? ir(i + 1) : (setDir('der'), setVista('resumen')));
+  const atras = () => (i > 0 ? ir(i - 1, 'izq') : (setDir('izq'), setVista(form.disparo ? 'resumen' : 'lista')));
+
+  function elegir(v: string) {
+    const cambia = v !== form.disparo;
+    setForm((f) => ({
+      ...f, disparo: v,
+      ...(cambia ? { palabra_clave: '', contenido_id: '' } : {}),
+      ...(cambia && v !== 'comentario' ? { pasos: f.pasos.map((n: Paso) => (n.tipo === 'inicio' ? { ...n, respuesta_publica: [] } : n)) } : {}),
+    }));
+    const ps = PASOS_DISPARO[v] ?? [];
+    if (ps.length) { setDir('der'); setI(0); setVista('asistente'); } else setVista('resumen');
+  }
+
+  if (vista === 'lista') {
+    return (
+      <div key="lista" className={`space-y-2.5 paso-${dir}`}>
+        {TRIGGERS.map((t) => {
+          const activo = t.v === form.disparo;
+          return (
+            <button key={t.v} type="button" onClick={() => elegir(t.v)} aria-pressed={activo}
+              className="ui-foco flex w-full items-center gap-3 rounded-xl border px-3.5 py-3.5 text-left transition-colors hover:border-[var(--series-1)]"
+              style={{ borderColor: activo ? 'var(--series-1)' : 'var(--border-hairline)', background: 'var(--surface-1)' }}>
+              <LogoInstagram tam={30} />
+              <span className="min-w-0">
+                <span className="block text-[11.5px] text-[var(--text-muted)]">{t.cat}</span>
+                <span className="block text-[14px] font-medium leading-snug">{t.t}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
-      {form.disparo === 'comentario' ? (
-        <QueComentan form={form} setForm={setForm} />
-      ) : disp.palabra && (
-        <Campo etiqueta={form.disparo === 'boton' ? 'Texto o código del botón' : form.disparo === 'anuncio' ? 'Referencia del anuncio (opcional)' : '¿Qué tiene que escribir? (palabra clave)'}
-          ayuda={disp.ayuda.replace('Vacío = ', 'Si lo dejás vacío: ')}>
-          <Entrada value={form.palabra_clave ?? ''} onChange={(e) => setForm((f) => ({ ...f, palabra_clave: e.target.value }))} placeholder={disp.ph} />
-        </Campo>
-      )}
-      {(form.disparo === 'comentario' || form.disparo === 'historia') && (
-        <Campo etiqueta="¿En qué publicación?">
-          <SelectorPublicacion valor={form.contenido_id ?? ''} inicial={ctx.contenidos} onElegir={(id) => setForm((f) => ({ ...f, contenido_id: id }))} />
-        </Campo>
-      )}
-      {form.disparo === 'comentario' && !palabra && !form.contenido_id && (
-        <div className="rounded-lg px-2.5 py-2 text-[12px]" style={{ background: 'color-mix(in srgb, var(--status-warning) 12%, var(--surface-1))' }}>
-          ⚠ Cualquier comentario en cualquier publicación: le llega a <b>todos los que comenten</b>. Elegí una publicación o una palabra clave si no querés eso.
+    );
+  }
+
+  const trigger = TRIGGERS.find((t) => t.v === form.disparo);
+  const legado = DISPAROS.find((d) => d.v === form.disparo);
+  const cabecera = (
+    <div className="flex items-center gap-3 rounded-xl border border-[var(--border-hairline)] px-3 py-2.5" style={{ background: 'var(--surface-1)' }}>
+      {trigger ? <LogoInstagram tam={28} /> : <span className="w-7 text-center text-[18px]">{legado?.icono}</span>}
+      <span className="min-w-0 flex-1">
+        {trigger && <span className="block text-[11px] text-[var(--text-muted)]">{trigger.cat}</span>}
+        <span className="block text-[13px] font-medium leading-snug">{trigger?.t ?? legado?.t}</span>
+      </span>
+      <button type="button" onClick={() => { setDir('izq'); setVista('lista'); }} className="ui-foco shrink-0 rounded-md px-2 py-1 text-[12px] font-medium hover:bg-[var(--page-plane)]" style={{ color: 'var(--series-1)' }}>Cambiar</button>
+    </div>
+  );
+
+  if (vista === 'asistente' && pasos[i]) {
+    const paso = pasos[i];
+    const ultimo = i === pasos.length - 1;
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={atras} className="ui-foco flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--surface-1)]" aria-label="Atrás"><Icono nombre="volver" tam={18} /></button>
+          <div className="flex flex-1 gap-1" aria-label={`Paso ${i + 1} de ${pasos.length}`}>
+            {pasos.map((_, j) => <span key={j} className="h-1 flex-1 rounded-full transition-colors" style={{ background: j <= i ? 'var(--series-1)' : 'var(--border-hairline)' }} />)}
+          </div>
+          <span className="cifras text-[11px] text-[var(--text-muted)]">{i + 1}/{pasos.length}</span>
         </div>
-      )}
-      {form.disparo === 'comentario' && <RespuestaPublica form={form} setForm={setForm} />}
-      {!disp.palabra && <div className="text-[12px] text-[var(--text-muted)]">{disp.ayuda}</div>}
-      {form.disparo !== 'manual' && (
-        <div className="rounded-lg px-2.5 py-2 text-[12px]" style={{ background: 'var(--surface-1)' }}>
-          💡 El <b>primer mensaje</b> siempre es un <b>texto con botones</b>: Instagram solo deja seguir escribiéndole cuando toca uno. Después ya podés mandar audios, archivos, enlaces o lo que quieras.
+        <div key={`${form.disparo}-${paso}`} className={`space-y-3 paso-${dir}`}>
+          <div className="text-[16px] font-semibold leading-snug">{TITULO_PASO[form.disparo]?.[paso]}</div>
+          {paso === 'publicacion' && (
+            <SelectorPublicacion valor={form.contenido_id ?? ''} inicial={ctx.contenidos} soloHistorias={form.disparo === 'historia'} fijo
+              onElegir={(id) => { setForm((f) => ({ ...f, contenido_id: id })); window.setTimeout(siguiente, 220); }} />
+          )}
+          {paso === 'palabra' && <QueEscriben form={form} setForm={setForm} />}
+          {paso === 'respuesta' && <RespuestaPublica form={form} setForm={setForm} />}
+        </div>
+        {paso !== 'publicacion' && (
+          <Boton variante="primario" anchoCompleto onClick={siguiente}>{ultimo ? 'Listo ✓' : 'Siguiente →'}</Boton>
+        )}
+      </div>
+    );
+  }
+
+  // Resumen: cada fila lleva a su paso del asistente.
+  const contenido = form.contenido_id ? ctx.contenidos.find((c: any) => c.id === form.contenido_id) : null;
+  const palabra = String(form.palabra_clave ?? '').trim();
+  const publicas = ((form.pasos ?? []).find((n: Paso) => n.tipo === 'inicio')?.respuesta_publica ?? []).filter((x: string) => String(x).trim()).length;
+  const fila = (paso: PasoDisparo, etiqueta: string, valor: React.ReactNode) => (
+    <button key={paso} type="button" onClick={() => ir(pasos.indexOf(paso))}
+      className="ui-foco flex w-full items-center gap-2 border-t border-[var(--border-hairline)] px-3 py-2.5 text-left first:border-t-0 hover:bg-[var(--page-plane)]">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11px] text-[var(--text-muted)]">{etiqueta}</span>
+        <span className="block truncate text-[13px]">{valor}</span>
+      </span>
+      <span className="text-[var(--text-muted)]">›</span>
+    </button>
+  );
+  return (
+    <div key="resumen" className={`space-y-3 paso-${dir}`}>
+      {cabecera}
+      {pasos.length > 0 && (
+        <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)]" style={{ background: 'var(--surface-1)' }}>
+          {pasos.map((paso) => paso === 'publicacion'
+            ? fila(paso, form.disparo === 'historia' ? 'Historia' : 'Publicación', contenido
+              ? <span className="flex items-center gap-2">{miniaturaDe(contenido) && <img src={miniaturaDe(contenido)!} alt="" className="h-6 w-6 rounded object-cover" />}<span className="truncate">{String(contenido.caption || contenido.titulo || 'Publicación elegida')}</span></span>
+              : (form.disparo === 'historia' ? 'Cualquier historia' : 'Cualquier publicación'))
+            : paso === 'palabra'
+              ? fila(paso, 'Palabra clave', palabra ? `«${palabra}»` : CUALQUIERA[form.disparo])
+              : fila(paso, 'Respuesta en comentarios', publicas ? `Sí · ${publicas === 1 ? '1 versión' : `${publicas} versiones`}` : 'No responde en público'))}
         </div>
       )}
     </div>
   );
 }
 
-/** Comentario: cualquiera o que diga ciertas palabras. */
-function QueComentan({ form, setForm }: { form: any; setForm: (f: (x: any) => any) => void }) {
+/** Qué tienen que comentar / escribir: cualquier cosa o una palabra clave. */
+function QueEscriben({ form, setForm }: { form: any; setForm: (f: (x: any) => any) => void }) {
   const tiene = String(form.palabra_clave ?? '').trim() !== '';
   const [conPalabra, setConPalabra] = useState(tiene);
   const activo = conPalabra || tiene;
   return (
-    <div>
-      <div className="mb-1.5 text-[12px] font-medium text-[var(--text-secondary)]">¿Qué tienen que comentar?</div>
+    <div className="space-y-2">
       <FilaChips>
-        <Chip activo={!activo} onClick={() => { setConPalabra(false); setForm((f) => ({ ...f, palabra_clave: '' })); }}>Cualquier comentario</Chip>
+        <Chip activo={!activo} onClick={() => { setConPalabra(false); setForm((f) => ({ ...f, palabra_clave: '' })); }}>{CUALQUIERA[form.disparo] ?? 'Cualquiera'}</Chip>
         <Chip activo={activo} onClick={() => setConPalabra(true)}>Una palabra clave</Chip>
       </FilaChips>
       {activo && (
-        <div className="mt-2">
-          <Entrada value={form.palabra_clave ?? ''} onChange={(e) => setForm((f) => ({ ...f, palabra_clave: e.target.value }))} placeholder="ej. GUIA, INFO" aria-label="Palabras clave" autoFocus={!tiene} />
-          <p className="mt-1 text-[11px] text-[var(--text-muted)]">Varias separadas por coma. No importa mayúsculas ni tildes.</p>
-        </div>
+        <Entrada value={form.palabra_clave ?? ''} onChange={(e) => setForm((f) => ({ ...f, palabra_clave: e.target.value }))}
+          placeholder="ej. GUIA, INFO (separadas por coma)" aria-label="Palabras clave" autoFocus />
       )}
     </div>
   );
@@ -872,7 +1097,6 @@ function RespuestaPublica({ form, setForm }: { form: any; setForm: (f: (x: any) 
             </div>
           ))}
           {versiones.length < 10 && <Boton tamano="sm" variante="secundario" onClick={() => fijar([...versiones, ''])}>+ Otra versión</Boton>}
-          <p className="text-[11px] text-[var(--text-muted)]">Cada comentario recibe una versión al azar: así no parece spam.</p>
         </div>
       )}
     </div>
@@ -901,7 +1125,6 @@ function LimiteRespuesta({ p, onChange, que = 'responde' }: { p: Paso; onChange:
             <option value="min">minutos</option>
             <option value="h">horas</option>
           </Seleccion>
-          <span className="w-full text-[var(--text-muted)]">Sale por «⏰ Si no {que}»: conectala a tu mensaje de seguimiento.</span>
         </div>
       )}
       {lim > 23 * 60 && <p className="mt-1.5 text-[12px]" style={{ color: 'var(--status-warning)' }}>Instagram no deja escribirle pasadas 24 h desde su último mensaje: usá hasta 23 h.</p>}
@@ -949,10 +1172,10 @@ function CampoRecurso({ p, ctx, onElegir, tipos }: { p: Paso; ctx: Ctx; onElegir
 
 const MANDA = new Set(['mensaje', 'enviar_dm', 'entregar_recurso', 'enviar_recurso', 'enviar_calendario', 'pregunta']);
 
-function CamposPaso({ p, onChange, ctx, primero }: { p: Paso; onChange: (p: Paso) => void; ctx: Ctx; primero?: boolean }) {
+function CamposPaso({ p, onChange, ctx, primero, disparo }: { p: Paso; onChange: (p: Paso) => void; ctx: CtxEditor; primero?: boolean; disparo?: string }) {
   return (
     <>
-      {p.tipo === 'mensaje' ? <EditorMensaje p={p} onChange={onChange} ctx={ctx} primero={!!primero} />
+      {p.tipo === 'mensaje' ? <EditorMensaje p={p} onChange={onChange} ctx={ctx} primero={!!primero} disparo={disparo} />
         : p.tipo === 'acciones' ? <EditorAcciones p={p} onChange={onChange} ctx={ctx} />
         : <CamposPasoBase p={p} onChange={onChange} ctx={ctx} />}
       {MANDA.has(p.tipo) && (
@@ -1008,7 +1231,7 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
         </Campo>
       );
     case 'enviar_calendario':
-      return <CampoCalendario p={p} set={set} foco={foco} generarAgenda={ctx.generarAgenda} />;
+      return <CampoCalendario p={p} set={set} poner={(c) => onChange({ ...p, ...c })} foco={foco} generarAgenda={ctx.generarAgenda} />;
     case 'enviar_recurso':
       return <CampoRecurso p={p} ctx={ctx} onElegir={(id) => set('recurso_id', id)} />;
     case 'etiquetar':
@@ -1016,8 +1239,9 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
       return (
         <div className="space-y-2">
           <Campo etiqueta={p.tipo === 'etiquetar' ? 'Etiqueta que le ponés' : 'Etiqueta que le sacás'}>
-            <Entrada value={p.etiqueta ?? ''} onChange={(e) => set('etiqueta', e.target.value)} list="etiquetas-existentes" placeholder="ej. pidió-guía" autoFocus={foco} />
+            <Entrada value={p.etiqueta ?? ''} onChange={(e) => set('etiqueta', e.target.value)} placeholder="ej. pidió-guía" autoFocus={foco} />
           </Campo>
+          <SugerenciasEtiqueta valor={String(p.etiqueta ?? '')} ctx={ctx} onElegir={(t) => set('etiqueta', t)} />
           {p.tipo === 'etiquetar' && (
             <div>
               <div className="mb-1 text-[11px] text-[var(--text-muted)]">Etiquetas que se actualizan solas (la nueva reemplaza a la anterior):</div>
@@ -1030,6 +1254,25 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
           )}
         </div>
       );
+    case 'nota':
+      return (
+        <Campo etiqueta="Nota en la ficha del contacto">
+          <TextoConVariables valor={String(p.texto ?? '')} onCambio={(v) => set('texto', v)} filas={3} placeholder="Pidió la guía por comentario. Negocio: {{campo.Nicho}}" autoFoco={foco} max={1000} />
+        </Campo>
+      );
+    case 'iniciar_flujo':
+    case 'detener_flujo': {
+      const otros = (ctx.flujos ?? []).filter((f) => f.id !== ctx.flujoActual);
+      return (
+        <Campo etiqueta={p.tipo === 'iniciar_flujo' ? '¿Qué automatización arranca?' : '¿De cuál lo saco?'}
+          ayuda={p.tipo === 'iniciar_flujo' ? 'Empieza desde el principio, aunque esa no tenga disparador.' : 'Corta las que lo están esperando (una pregunta, una pausa…).'}>
+          <Seleccion value={p.flujo_id ?? ''} onChange={(e) => set('flujo_id', e.target.value || null)} aria-label="Automatización">
+            <option value="" disabled={p.tipo === 'iniciar_flujo'}>{p.tipo === 'iniciar_flujo' ? 'Elegí la automatización…' : 'De todas las demás'}</option>
+            {otros.map((f) => <option key={f.id} value={f.id}>{f.nombre || 'Sin nombre'}</option>)}
+          </Seleccion>
+        </Campo>
+      );
+    }
     case 'sumar':
       return (
         <div className="space-y-2">
@@ -1037,7 +1280,7 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
             <Entrada type="number" value={p.cantidad ?? ''} onChange={(e) => set('cantidad', e.target.value === '' ? '' : Number(e.target.value))} placeholder="10" autoFocus={foco} />
           </Campo>
           <Campo etiqueta="¿A qué?" ayuda="Por defecto «puntos» (lead scoring). Lo usás en condiciones («Puntos ≥ 50») y en etiquetas («Puntos: N»).">
-            <Entrada value={p.campo ?? 'puntos'} onChange={(e) => set('campo', e.target.value.slice(0, 40))} list="campos-existentes" placeholder="puntos" />
+            <Entrada value={p.campo ?? 'puntos'} onChange={(e) => set('campo', e.target.value.slice(0, 40))} placeholder="puntos" />
           </Campo>
         </div>
       );
@@ -1379,7 +1622,43 @@ function SiguientePaso({ p, nodos, ctx, onConectar, onNuevo }: {
 
 
 /** «Mandar calendario»: tu calendario del CRM (link personal por lead) o un link externo. */
-function CampoCalendario({ p, set, foco, generarAgenda }: { p: Paso; set: (k: string, v: any) => void; foco?: boolean; generarAgenda?: (id: string) => void }) {
+/** Dentro de Kunfupay el calendario es KunfuCalendar: elegís qué link de reserva le llega. */
+function CampoKunfuCalendar({ p, set, poner }: { p: Paso; set: (k: string, v: any) => void; poner: (c: Record<string, any>) => void }) {
+  const kc = useKunfuCalendar();
+  const [otro, setOtro] = useState(!!p.url && !p.kunfu);
+  const conectado = !!kc.estado?.conectado;
+  // Recién conectado y sin link elegido: va su página de reservas.
+  useEffect(() => {
+    if (conectado && !otro && !p.url && kc.estado?.perfil) poner({ url: kc.estado.perfil.link, kunfu: true, calendario_id: undefined });
+  }, [conectado]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="space-y-2">
+      {!otro && (
+        <PanelKunfuCalendar kc={kc} compacto elegido={p.kunfu ? p.url : undefined}
+          alElegir={(link) => poner({ url: link, kunfu: true, calendario_id: undefined })} />
+      )}
+      {otro ? (
+        <Campo etiqueta="Link de tu calendario">
+          <Entrada value={p.url ?? ''} onChange={(e) => poner({ url: e.target.value, kunfu: undefined })} placeholder="https://calendly.com/tu-usuario/llamada" />
+        </Campo>
+      ) : null}
+      <button type="button" className="text-[12px] text-[var(--text-muted)] underline"
+        onClick={() => { const v = !otro; setOtro(v); poner({ url: v ? '' : (kc.estado?.perfil?.link ?? ''), kunfu: v ? undefined : (kc.estado?.perfil ? true : undefined), calendario_id: undefined }); }}>
+        {otro ? 'Usar mi KunfuCalendar' : 'Usar otro calendario (Calendly, Cal.com…)'}
+      </button>
+      <Campo etiqueta="Mensaje antes del link (opcional)">
+        <TextoConVariables valor={String(p.texto ?? '')} onCambio={(v) => set('texto', v)} linea placeholder="Elegí el horario que te quede cómodo 👇" max={500} />
+      </Campo>
+    </div>
+  );
+}
+
+function CampoCalendario({ p, set, poner, foco, generarAgenda }: { p: Paso; set: (k: string, v: any) => void; poner: (c: Record<string, any>) => void; foco?: boolean; generarAgenda?: (id: string) => void }) {
+  if (EN_KUNFUPAY) return <CampoKunfuCalendar p={p} set={set} poner={poner} />;
+  return <CampoCalendarioPropio p={p} set={set} foco={foco} generarAgenda={generarAgenda} />;
+}
+
+function CampoCalendarioPropio({ p, set, foco, generarAgenda }: { p: Paso; set: (k: string, v: any) => void; foco?: boolean; generarAgenda?: (id: string) => void }) {
   const [cals, setCals] = useState<Array<{ id: string; nombre: string }> | null>(null);
   useEffect(() => { api<{ calendarios: any[] }>('/calendarios').then((r) => setCals(r.calendarios)).catch(() => setCals([])); }, []);
   const externo = !p.calendario_id && (p.url || (cals && !cals.length));
@@ -1417,7 +1696,7 @@ function CampoCalendario({ p, set, foco, generarAgenda }: { p: Paso; set: (k: st
 
 
 /** Elegir la publicación viéndola: miniatura, texto y fecha (no un número imposible de reconocer). */
-function SelectorPublicacion({ valor, inicial, onElegir }: { valor: string; inicial: any[]; onElegir: (id: string) => void }) {
+function SelectorPublicacion({ valor, inicial, onElegir, soloHistorias, fijo }: { valor: string; inicial: any[]; onElegir: (id: string) => void; soloHistorias?: boolean; fijo?: boolean }) {
   const [lista, setLista] = useState<any[]>(inicial);
   const [cargando, setCargando] = useState(true);
   const [todas, setTodas] = useState(false);
@@ -1430,16 +1709,15 @@ function SelectorPublicacion({ valor, inicial, onElegir }: { valor: string; inic
       .finally(() => { if (vivo) setCargando(false); });
     return () => { vivo = false; };
   }, []);
-  const pubs = lista.filter((c: any) => c.ig_media_id)
+  const pubs = lista.filter((c: any) => c.ig_media_id && (soloHistorias ? c.tipo === 'historia' : c.tipo !== 'historia'))
     .sort((a: any, b: any) => String(b.publicado_en ?? b.creado_en ?? '').localeCompare(String(a.publicado_en ?? a.creado_en ?? '')));
-  const elegida = pubs.find((c: any) => c.id === valor);
   const visibles = todas ? pubs : pubs.slice(0, 9);
   const fecha = (c: any) => (c.publicado_en ? new Date(c.publicado_en).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '');
   const texto = (c: any) => String(c.caption || c.titulo || '').replace(/\s+/g, ' ').trim();
   const Tarjeta = ({ c }: { c: any }) => {
     const on = c.id === valor;
     return (
-      <button type="button" onClick={() => onElegir(on ? '' : c.id)} aria-pressed={on} title={texto(c)}
+      <button type="button" onClick={() => onElegir(on && !fijo ? '' : c.id)} aria-pressed={on} title={texto(c)}
         className="ui-foco overflow-hidden rounded-lg border text-left"
         style={{ borderColor: on ? 'var(--series-1)' : 'var(--border-hairline)', boxShadow: on ? '0 0 0 2px var(--series-1)' : undefined, background: 'var(--surface-1)' }}>
         <div className="relative aspect-square w-full bg-[var(--surface-2,#eee)]">
@@ -1461,11 +1739,10 @@ function SelectorPublicacion({ valor, inicial, onElegir }: { valor: string; inic
       <button type="button" onClick={() => onElegir('')} aria-pressed={!valor}
         className="ui-foco w-full rounded-lg border px-2.5 py-2 text-left text-[12px]"
         style={{ borderColor: !valor ? 'var(--series-1)' : 'var(--border-hairline)', background: 'var(--surface-1)' }}>
-        {!valor ? '✓ ' : ''}En cualquier publicación
+        {!valor ? '✓ ' : ''}{soloHistorias ? 'En cualquier historia' : 'En cualquier publicación'}
       </button>
-      {elegida && <div className="text-[11px] text-[var(--text-muted)]">Elegida: <b>{texto(elegida).slice(0, 60) || 'publicación'}</b> · {fecha(elegida)}{elegida.permalink && <> · <a className="underline" href={elegida.permalink} target="_blank" rel="noreferrer">verla en Instagram</a></>}</div>}
       {cargando && !pubs.length ? <div className="text-[12px] text-[var(--text-muted)]">Trayendo tus publicaciones…</div> : null}
-      {!cargando && !pubs.length && <div className="text-[12px] text-[var(--text-muted)]">No encontramos publicaciones de Instagram. Conectá Instagram en Configuración.</div>}
+      {!cargando && !pubs.length && <div className="text-[12px] text-[var(--text-muted)]">{soloHistorias ? 'No hay historias activas.' : 'No encontramos publicaciones de Instagram.'}</div>}
       <div className="grid grid-cols-3 gap-1.5">{visibles.map((c: any) => <Tarjeta key={c.id} c={c} />)}</div>
       {pubs.length > 9 && <button type="button" className="text-[12px] underline" onClick={() => setTodas((x) => !x)}>{todas ? 'Ver menos' : `Ver todas (${pubs.length})`}</button>}
     </div>
@@ -1487,10 +1764,14 @@ function BotonChico({ children, onClick, etiqueta, peligro, deshabilitado }: { c
   );
 }
 
-function EditorMensaje({ p, onChange, ctx, primero }: { p: Paso; onChange: (p: Paso) => void; ctx: Ctx; primero: boolean }) {
+/** Contexto del panel: lo de la pizarra más lo que hace falta para editar botones. */
+type CtxEditor = Ctx & { accionesDeBoton?: (nodoId: string, botonId: string) => void };
+
+function EditorMensaje({ p, onChange, ctx, primero, disparo }: { p: Paso; onChange: (p: Paso) => void; ctx: CtxEditor; primero: boolean; disparo?: string }) {
   const movil = useEsMovil(768);
   const bloques: any[] = p.bloques ?? [];
   const botones: any[] = p.botones ?? [];
+  const deFlujo = botones.filter((b) => !esLink(b));
   const setB = (bs: any[]) => onChange({ ...p, bloques: bs });
   const setBloque = (id: string, cambio: Record<string, any>) => setB(bloques.map((b) => (b.id === id ? { ...b, ...cambio } : b)));
   const mover = (i: number, d: number) => { const bs = [...bloques]; const [x] = bs.splice(i, 1); bs.splice(i + d, 0, x); setB(bs); };
@@ -1502,83 +1783,87 @@ function EditorMensaje({ p, onChange, ctx, primero }: { p: Paso; onChange: (p: P
     else setB([...bloques, b]);
   }
   function setBotones(bs: any[]) {
-    // Al poner el primer botón, la flecha que salía del mensaje pasa a ese botón (y al revés).
-    if (!botones.length && bs.length) {
+    // Al poner el primer botón que sigue el flujo, la flecha que salía del mensaje pasa a ese botón (y al revés).
+    const antes = botones.filter((b) => !esLink(b)).length;
+    const despues = bs.filter((b) => !esLink(b));
+    if (!antes && despues.length) {
       const { siguiente, tambien: _t, espera: _e, guardar_en: _g, ...resto } = p;
-      onChange({ ...resto, botones: bs.map((b, i) => (i === 0 ? { ...b, siguiente: b.siguiente ?? siguiente ?? null } : b)) });
-    } else if (botones.length && !bs.length) {
-      onChange({ ...p, botones: [], siguiente: botones[0]?.siguiente ?? null, limite_min: 0, siguiente_sin_respuesta: null });
+      const primerId = despues[0].id;
+      onChange({ ...resto, botones: bs.map((b) => (b.id === primerId ? { ...b, siguiente: b.siguiente ?? siguiente ?? null } : b)) });
+    } else if (antes && !despues.length) {
+      onChange({ ...p, botones: bs, siguiente: botones.find((b) => !esLink(b))?.siguiente ?? null, limite_min: 0, siguiente_sin_respuesta: null });
     } else onChange({ ...p, botones: bs });
   }
   const ultimoTexto = bloques[bloques.length - 1]?.tipo === 'texto';
-  const textos = bloques.filter((b) => b.tipo === 'texto').length;
-  const puedeAgregar = !primero || textos === 0;
+  const conApertura = primero && disparo === 'comentario' && !esApertura(p);
+  const conLink = botones.some(esLink);
+  const maxBotones = conLink ? 3 : MAX_BOTONES;
   return (
     <div className="space-y-3">
-      <Campo etiqueta="Nombre del paso (opcional)">
-        <Entrada value={p.titulo ?? ''} onChange={(e) => onChange({ ...p, titulo: e.target.value.slice(0, 40) })} placeholder={p.espera === 'respuesta' ? 'Pregunta' : 'ej. Bienvenida, Seguimiento'} />
-      </Campo>
-      {primero && (
-        <div className="rounded-lg px-2.5 py-2 text-[12px]" style={{ background: 'color-mix(in srgb, var(--series-1) 10%, var(--surface-1))' }}>
-          <b>1er mensaje:</b> tiene que ser <b>un texto con botones</b>. Instagram solo deja seguir escribiéndole cuando toca un botón; en los pasos que siguen ya podés mandar audios, archivos, enlaces o varios textos.
+      {conApertura && (
+        <div className="space-y-2 rounded-xl p-3" style={{ background: 'color-mix(in srgb, var(--series-1) 7%, var(--surface-1))', border: '1px solid color-mix(in srgb, var(--series-1) 22%, transparent)' }}>
+          <div className="text-[12.5px] font-medium">👋 Mensaje de apertura</div>
+          <p className="text-[11.5px] text-[var(--text-secondary)]">Por un comentario Instagram deja mandar un solo mensaje hasta que te responda. Primero sale este texto con su botón; al tocarlo, le llega todo lo de abajo.</p>
+          <TextoConVariables valor={String(p.apertura_texto ?? '')} onCambio={(v) => onChange({ ...p, apertura_texto: v })} filas={2}
+            placeholder="¡Hola {{nombre}}! 👋 Gracias por tu comentario. Tocá el botón y te lo mando por acá 👇" max={MAX_TEXTO} />
+          <Entrada value={p.apertura_boton ?? ''} maxLength={MAX_TITULO} onChange={(e) => onChange({ ...p, apertura_boton: e.target.value })} placeholder="¡Sí, quiero!" aria-label="Botón del mensaje de apertura" />
         </div>
       )}
       <div className="space-y-2">
         {bloques.map((b, i) => {
           const m = BLOQUES.find((x) => x.tipo === b.tipo);
           return (
-            <div key={b.id} className="rounded-lg border border-[var(--border-hairline)] p-2.5" style={{ background: 'var(--surface-1)' }}>
+            <div key={b.id} className="rounded-xl border border-[var(--border-hairline)] p-2.5" style={{ background: 'var(--surface-1)' }}>
               <div className="mb-1.5 flex items-center gap-1">
-                <span className="min-w-0 flex-1 text-[12px] font-medium">{m?.icono} {m?.etiqueta ?? b.tipo}</span>
+                <span className="min-w-0 flex-1 text-[12.5px] font-medium">{m?.icono} {m?.etiqueta ?? b.tipo}</span>
                 <BotonChico etiqueta="Subir" onClick={() => mover(i, -1)} deshabilitado={i === 0}>↑</BotonChico>
                 <BotonChico etiqueta="Bajar" onClick={() => mover(i, 1)} deshabilitado={i === bloques.length - 1}>↓</BotonChico>
+                <BotonChico etiqueta="Duplicar bloque" onClick={() => setB([...bloques.slice(0, i + 1), { ...b, id: uid() }, ...bloques.slice(i + 1)])}>⧉</BotonChico>
                 <BotonChico etiqueta="Quitar bloque" peligro onClick={() => setB(bloques.filter((x) => x.id !== b.id))}>✕</BotonChico>
               </div>
               <EditorBloque b={b} ctx={ctx} foco={!movil && i === bloques.length - 1 && !String(b.texto ?? '').length}
                 onCambio={(c) => setBloque(b.id, c)}
-                generarAgenda={botones.length ? undefined : () => ctx.generarAgenda?.(p.id)} />
+                generarAgenda={deFlujo.length ? undefined : () => ctx.generarAgenda?.(p.id)} />
             </div>
           );
         })}
       </div>
 
-      {puedeAgregar && (
-        <div>
-          <div className="mb-1.5 text-[12px] text-[var(--text-secondary)]">Añadí un bloque de contenido:</div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {BLOQUES.filter((x) => !primero || x.tipo === 'texto').map((x) => (
-              <button key={x.tipo} type="button" onClick={() => agregarBloque(x.tipo)} title={x.ayuda}
-                className="ui-foco flex items-center gap-2 rounded-lg border border-dashed px-2.5 py-2 text-left text-[12px] hover:border-[var(--series-1)]"
-                style={{ borderColor: 'var(--border-hairline)', background: 'var(--surface-1)' }}>
-                <span className="text-[15px]">{x.icono}</span><span>{x.etiqueta}</span>
-              </button>
-            ))}
-          </div>
+      <div>
+        <div className="mb-1.5 text-[12px] text-[var(--text-secondary)]">Añadí un bloque de contenido:</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {BLOQUES.map((x) => (
+            <button key={x.tipo} type="button" onClick={() => agregarBloque(x.tipo)} title={x.ayuda}
+              className="ui-foco flex items-center gap-2 rounded-xl border border-dashed px-2.5 py-2 text-left text-[12.5px] hover:border-[var(--series-1)]"
+              style={{ borderColor: 'var(--border-hairline)', background: 'var(--surface-1)' }}>
+              <span className="text-[15px]">{x.icono}</span><span>{x.etiqueta}</span>
+            </button>
+          ))}
         </div>
-      )}
+      </div>
 
       <div className="space-y-1.5 border-t border-[var(--border-hairline)] pt-3">
-        <div className="text-[12px] font-medium text-[var(--text-secondary)]">Botones {botones.length ? '(cada uno lleva a su propio camino)' : ''}</div>
+        <div className="text-[12px] font-medium text-[var(--text-secondary)]">Botones</div>
         {botones.map((b, j) => (
-          <EditorBoton key={b.id} b={b} j={j} ctx={ctx}
+          <EditorBoton key={b.id} b={b} j={j}
+            onAcciones={() => ctx.accionesDeBoton?.(p.id, b.id)}
             onCambio={(c) => setBotones(botones.map((x) => (x.id === b.id ? { ...x, ...c } : x)))}
             onQuitar={() => setBotones(botones.filter((x) => x.id !== b.id))} />
         ))}
-        {botones.length < MAX_BOTONES && (
+        {botones.length < maxBotones && (
           <button type="button" onClick={() => setBotones([...botones, nuevoBoton()])}
-            className="ui-foco w-full rounded-lg border border-dashed py-2 text-[12px] hover:border-[var(--series-1)]" style={{ borderColor: 'var(--border-hairline)', color: 'var(--series-1)' }}>
-            + Agregar botón {botones.length ? `(${botones.length}/${MAX_BOTONES})` : ''}
+            className="ui-foco w-full rounded-xl border border-dashed py-2 text-[12.5px] hover:border-[var(--series-1)]" style={{ borderColor: 'var(--border-hairline)', color: 'var(--series-1)' }}>
+            + Agregar botón {botones.length ? `(${botones.length}/${maxBotones})` : ''}
           </button>
         )}
         {botones.length > 0 && !ultimoTexto && <p className="text-[12px]" style={{ color: 'var(--status-warning)' }}>Los botones salen debajo de un texto: dejá un bloque de texto al final.</p>}
-        {primero && !botones.length && <p className="text-[12px]" style={{ color: 'var(--status-critical)' }}>Agregá al menos un botón (ej. «¡Sí, quiero!»).</p>}
-        {botones.length > 0 && <p className="text-[11px] text-[var(--text-muted)]">Si escribe en vez de tocar, igual se entiende si coincide con un botón.</p>}
+        {conLink && botones.length > 3 && <p className="text-[12px]" style={{ color: 'var(--status-warning)' }}>Con un botón de link van hasta 3 botones (límite de Instagram).</p>}
       </div>
 
-      {botones.length > 0 ? (
+      {deFlujo.length > 0 ? (
         <LimiteRespuesta p={p} onChange={onChange} que="toca ningún botón" />
-      ) : !primero && (
-        <div className="space-y-2 rounded-md border border-[var(--border-hairline)] p-2.5">
+      ) : (
+        <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] p-2.5">
           <Interruptor activo={p.espera === 'respuesta'} etiqueta="Esperar que responda (pregunta)"
             onCambiar={(on) => onChange(on ? { ...p, espera: 'respuesta', guardar_en: p.guardar_en ?? '', limite_min: p.limite_min || 60, siguiente_sin_respuesta: p.siguiente_sin_respuesta ?? null } : { ...p, espera: undefined, guardar_en: undefined, limite_min: 0, siguiente_sin_respuesta: null })} />
           {p.espera === 'respuesta' && (
@@ -1624,93 +1909,318 @@ function EditorBloque({ b, ctx, onCambio, foco, generarAgenda }: { b: any; ctx: 
         </FilaChips>
       );
     case 'calendario':
-      return <CampoCalendario p={b} set={(k, v) => onCambio({ [k]: v })} generarAgenda={generarAgenda ? () => generarAgenda() : undefined} />;
+      return <CampoCalendario p={b} set={(k, v) => onCambio({ [k]: v })} poner={onCambio} generarAgenda={generarAgenda ? () => generarAgenda() : undefined} />;
     default:
       return <CampoRecurso p={b} ctx={ctx} tipos={TIPOS_DE_BLOQUE[b.tipo]} onElegir={(id) => onCambio({ recurso_id: id })} />;
   }
 }
 
-function EditorBoton({ b, j, ctx, onCambio, onQuitar }: { b: any; j: number; ctx: Ctx; onCambio: (c: Record<string, any>) => void; onQuitar: () => void }) {
-  const [guardar, setGuardar] = useState(!!b.campo);
+/** Un botón: su texto y, si querés, un link (abre la web) o acciones al tocarlo (conector ⚡). */
+function EditorBoton({ b, j, onCambio, onQuitar, onAcciones }: { b: any; j: number; onCambio: (c: Record<string, any>) => void; onQuitar: () => void; onAcciones: () => void }) {
+  const conLink = esLink(b);
+  const linkMalo = conLink && !!b.url && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(b.url);
   return (
-    <div className="rounded-lg border border-[var(--border-hairline)] p-2" style={{ background: 'var(--surface-1)' }}>
+    <div className="rounded-xl border border-[var(--border-hairline)] p-2.5" style={{ background: 'var(--surface-1)' }}>
       <div className="flex items-center gap-1.5">
+        {conLink && <span title="Abre un link">🔗</span>}
         <Entrada value={b.titulo ?? ''} maxLength={MAX_TITULO} placeholder={`Botón ${j + 1}`} aria-label={`Botón ${j + 1}`} className="min-w-0 flex-1"
           onChange={(e) => onCambio({ titulo: e.target.value })} />
         <span className="cifras w-9 text-right text-[11px] text-[var(--text-muted)]">{String(b.titulo ?? '').length}/{MAX_TITULO}</span>
         <BotonChico etiqueta={`Quitar botón ${j + 1}`} peligro onClick={onQuitar}>✕</BotonChico>
       </div>
-      {guardar ? (
-        <div className="mt-2 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>Al tocarlo, guardar en un campo:</span>
-            <button type="button" className="underline" onClick={() => { setGuardar(false); onCambio({ campo: undefined, valor: undefined }); }}>quitar</button>
+      {conLink ? (
+        <div className="mt-2 space-y-1">
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
+            <span>🔗 Al tocarlo abre este link:</span>
+            <button type="button" className="underline" onClick={() => onCambio({ url: undefined })}>quitar link</button>
           </div>
-          <SelectorCampo valor={b.campo ?? ''} ctx={ctx} onElegir={(c) => onCambio({ campo: c, valor: campoDe(ctx, c).tipo === 'si_no' ? 'true' : '' })} />
-          {b.campo && <ValorCampo def={campoDe(ctx, b.campo)} valor={b.valor ?? ''} onCambio={(v) => onCambio({ valor: v })} />}
+          <Entrada value={b.url ?? ''} onChange={(e) => onCambio({ url: e.target.value.trim() })} placeholder="https://…" inputMode="url" aria-label={`Link del botón ${j + 1}`} autoFocus={!b.url} />
+          {linkMalo && <p className="text-[11.5px]" style={{ color: 'var(--status-warning)' }}>Tiene que empezar con https:// (ej. https://tusitio.com).</p>}
         </div>
       ) : (
-        <button type="button" onClick={() => setGuardar(true)} className="mt-1.5 text-[11px] underline text-[var(--text-secondary)]">🗂️ Al tocarlo, guardar un campo de usuario</button>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <button type="button" onClick={onAcciones}
+            className="ui-foco inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11.5px]"
+            style={{ borderColor: 'color-mix(in srgb, #f59e0b 45%, transparent)', color: '#c2410c', background: 'color-mix(in srgb, #f59e0b 8%, var(--surface-1))' }}>
+            ⚡ {b.acciones ? 'Ver sus acciones' : 'Acciones al tocarlo'}
+          </button>
+          <button type="button" onClick={() => onCambio({ url: '', siguiente: null, acciones: null })}
+            className="ui-foco inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11.5px] text-[var(--text-secondary)]" style={{ borderColor: 'var(--border-hairline)' }}>
+            🔗 Abrir un link
+          </button>
+        </div>
       )}
     </div>
+  );
+}
+
+/** Acciones recientes (en este navegador) para la ventana de acciones. */
+function leerRecientes(): string[] {
+  try { const v = JSON.parse(localStorage.getItem('infocrm_acciones_recientes') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+function guardarReciente(tipo: string) {
+  try { localStorage.setItem('infocrm_acciones_recientes', JSON.stringify([tipo, ...leerRecientes().filter((x) => x !== tipo)].slice(0, 4))); } catch { /* sin almacenamiento */ }
+}
+
+/** «Realiza las siguientes acciones…»: la ventana para elegir una acción (como ManyChat). */
+function VentanaAcciones({ abierto, onCerrar, onElegir }: { abierto: boolean; onCerrar: () => void; onElegir: (tipo: string) => void }) {
+  const movil = useEsMovil(768);
+  const recientes = useMemo(() => (abierto ? leerRecientes().filter((t) => ACCIONES.some((a) => a.tipo === t)) : []), [abierto]);
+  const categorias = [...(recientes.length ? ['Usado recientemente'] : []), ...GRUPOS_ACCION];
+  const [cat, setCat] = useState<string>(categorias[0]);
+  useEffect(() => { if (abierto) setCat(recientes.length ? 'Usado recientemente' : GRUPOS_ACCION[0]); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lista = cat === 'Usado recientemente' ? recientes.map((t) => ACCIONES.find((a) => a.tipo === t)!) : ACCIONES.filter((a) => a.grupo === cat);
+  const ICONO_CAT: Record<string, string> = { 'Usado recientemente': '☆', 'Datos de contacto': '🏷️', 'Automatización': '⚙️', 'Bandeja de entrada': '💬', 'Otras apps': '🔗' };
+  return (
+    <Dialogo abierto={abierto} onCerrar={onCerrar} titulo={<span className="text-[20px]">Realiza las siguientes acciones…</span>} ancho={780} autoFoco={false}>
+      <div className={movil ? 'space-y-3' : 'grid grid-cols-[210px_1fr] gap-6 pb-2'}>
+        <nav className={movil ? 'flex gap-1.5 overflow-x-auto pb-1' : 'space-y-1'}>
+          {categorias.map((c) => (
+            <button key={c} type="button" onClick={() => setCat(c)}
+              className={`ui-foco flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[14px] ${movil ? 'border' : 'w-full'}`}
+              style={{ background: cat === c ? 'var(--page-plane)' : 'transparent', borderColor: 'var(--border-hairline)', fontWeight: cat === c ? 600 : 400 }}>
+              <span className="w-5 text-center">{ICONO_CAT[c]}</span>{c}
+            </button>
+          ))}
+        </nav>
+        <div>
+          <div className="text-[17px] font-semibold">{cat}</div>
+          <div className="mb-3 text-[13px] text-[var(--text-muted)]">
+            {cat === 'Usado recientemente' ? 'Acciones que usaste hace poco.' : cat === 'Datos de contacto' ? 'Guardá datos del contacto: campos, etiquetas, puntos, notas.' : cat === 'Automatización' ? 'Mové al contacto entre tus automatizaciones.' : cat === 'Bandeja de entrada' ? 'Que tu equipo se entere y lo atienda.' : 'Mandá los datos a otras herramientas.'}
+          </div>
+          <div className="space-y-2.5">
+            {lista.map((x) => (
+              <button key={x.tipo} type="button" onClick={() => { guardarReciente(x.tipo); onElegir(x.tipo); }}
+                className="ui-foco flex w-full items-center gap-4 rounded-2xl border px-4 py-3.5 text-left transition-colors hover:border-[var(--series-1)]"
+                style={{ borderColor: 'var(--border-hairline)', background: 'var(--surface-1)' }}>
+                <span className="w-7 text-center text-[22px]">{x.icono}</span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-medium">{x.etiqueta}</span>
+                  <span className="block text-[13px] text-[var(--text-muted)]">{x.ayuda}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Dialogo>
+  );
+}
+
+const ICONO_TIPO: Record<string, string> = { si_no: 'V/F', texto: 'Aa', numero: '123', fecha: '📅', lista: '☰' };
+
+/** Ventana para elegir un campo de usuario (con buscador y «Crear campo nuevo»). */
+function VentanaCampo({ abierto, ctx, sistema, onCerrar, onElegir }: { abierto: boolean; ctx: Ctx; sistema?: boolean; onCerrar: () => void; onElegir: (clave: string) => void }) {
+  const [buscar, setBuscar] = useState('');
+  const [nuevo, setNuevo] = useState(false);
+  useEffect(() => { if (abierto) setBuscar(''); }, [abierto]);
+  const q = buscar.trim().toLowerCase();
+  const tipados = (ctx.camposUsuario ?? []).filter((c) => !q || c.nombre.toLowerCase().includes(q));
+  const sueltos = (ctx.campos ?? []).filter((c) => !(ctx.camposUsuario ?? []).some((t) => t.clave.toLowerCase() === c.toLowerCase()) && (!q || c.toLowerCase().includes(q)));
+  const sis = sistema ? CAMPOS_SISTEMA.filter((c) => !q || c.nombre.toLowerCase().includes(q)) : [];
+  const Fila = ({ c }: { c: CampoUsuario }) => (
+    <button type="button" onClick={() => onElegir(c.clave)}
+      className="ui-foco flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left hover:border-[var(--series-1)]" style={{ borderColor: 'var(--border-hairline)' }}>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold" style={{ background: 'var(--page-plane)', color: 'var(--text-secondary)' }}>{ICONO_TIPO[c.tipo] ?? 'Aa'}</span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{c.nombre}</span><span className="block text-[12px] text-[var(--text-muted)]">{TIPOS_CAMPO[c.tipo]}</span></span>
+    </button>
+  );
+  return (
+    <>
+      <Dialogo abierto={abierto && !nuevo} onCerrar={onCerrar} titulo="Elegí el campo de usuario" ancho={460}
+        descripcion="Un dato de cada contacto (ej. «Negocio digital» = Verdadero). Lo usás después en condiciones y mensajes.">
+        <div className="space-y-3">
+          <Entrada value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="🔍 Buscar campo…" aria-label="Buscar campo" />
+          <button type="button" onClick={() => setNuevo(true)}
+            className="ui-foco flex w-full items-center gap-3 rounded-xl border border-dashed px-3 py-2.5 text-left text-[14px] font-medium"
+            style={{ borderColor: 'var(--series-1)', color: 'var(--series-1)' }}>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg text-[18px]" style={{ background: 'color-mix(in srgb, var(--series-1) 10%, transparent)' }}>+</span>
+            Crear campo nuevo
+          </button>
+          {tipados.length > 0 && <div className="space-y-1.5"><div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Tus campos de usuario</div>{tipados.map((c) => <Fila key={c.clave} c={c} />)}</div>}
+          {sis.length > 0 && <div className="space-y-1.5"><div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Datos del contacto</div>{sis.map((c) => <Fila key={c.clave} c={c} />)}</div>}
+          {sueltos.length > 0 && <div className="space-y-1.5"><div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Otros datos que ya guardaste</div>{sueltos.map((c) => <Fila key={c} c={{ clave: c, nombre: c, tipo: 'texto' }} />)}</div>}
+          {!tipados.length && !sueltos.length && !sis.length && <p className="py-2 text-center text-[13px] text-[var(--text-muted)]">{q ? 'No hay campos con ese nombre.' : 'Todavía no creaste campos.'}</p>}
+        </div>
+      </Dialogo>
+      <DialogoCampoNuevo abierto={abierto && nuevo} ctx={ctx} onCerrar={() => setNuevo(false)} onCreado={(c) => { setNuevo(false); onElegir(c.clave); }} />
+    </>
+  );
+}
+
+/** «Establecer campo de usuario»: su propia ventana (campo, qué hacer y el valor). */
+function VentanaAccionCampo({ abierto, a, ctx, onCerrar, onCambio }: { abierto: boolean; a: any; ctx: Ctx; onCerrar: () => void; onCambio: (c: Record<string, any>) => void }) {
+  const [eligiendo, setEligiendo] = useState(false);
+  useEffect(() => { if (abierto && !a.campo) setEligiendo(true); }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const def = a.campo ? (CAMPOS_SISTEMA.find((c) => c.clave === a.campo) ?? campoDe(ctx, a.campo)) : null;
+  const modo = a.modo ?? 'fijar';
+  const sistema = !!a.campo && String(a.campo).startsWith('@');
+  const MODOS: Array<[string, string]> = !def ? [] : def.tipo === 'numero' ? [['fijar', 'Poner un número'], ['sumar', 'Sumar'], ['restar', 'Restar'], ['borrar', 'Borrar el valor']]
+    : def.tipo === 'fecha' ? [['hoy', 'Fecha de hoy'], ['hoy_dias', 'Dentro de X días'], ['fijar', 'Una fecha fija'], ['borrar', 'Borrar el valor']]
+    : def.tipo === 'texto' ? [['fijar', 'Escribir el valor'], ['respuesta', 'Lo último que escribió'], ...(sistema ? [] : [['copiar', 'Copiar de otro campo']] as Array<[string, string]>), ['borrar', 'Borrar el valor']]
+    : [];
+  const modoVisible = modo === 'hoy' && Number(a.dias) ? 'hoy_dias' : modo;
+  const listo = !!a.campo && (modo === 'borrar' || modo === 'hoy' || modo === 'respuesta' || (modo === 'copiar' ? !!a.desde : (modo === 'sumar' || modo === 'restar') ? a.cantidad !== undefined && a.cantidad !== '' : String(a.valor ?? '') !== ''));
+  return (
+    <>
+      <Dialogo abierto={abierto && !eligiendo} onCerrar={onCerrar} titulo="Establecer campo de usuario" ancho={480}
+        pie={<Boton variante="primario" onClick={onCerrar} disabled={!listo}>Listo</Boton>}>
+        <div className="space-y-4">
+          <div>
+            <div className="mb-1.5 text-[12px] font-medium text-[var(--text-secondary)]">Campo</div>
+            <button type="button" onClick={() => setEligiendo(true)}
+              className="ui-foco flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left hover:border-[var(--series-1)]" style={{ borderColor: 'var(--border-hairline)' }}>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold" style={{ background: 'var(--page-plane)', color: 'var(--text-secondary)' }}>{def ? ICONO_TIPO[def.tipo] : '?'}</span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium">{def?.nombre ?? 'Elegí el campo…'}</span>{def && <span className="block text-[12px] text-[var(--text-muted)]">{TIPOS_CAMPO[def.tipo]}</span>}</span>
+              <span className="text-[12px]" style={{ color: 'var(--series-1)' }}>Cambiar</span>
+            </button>
+          </div>
+          {def && def.tipo === 'si_no' && (
+            <div>
+              <div className="mb-1.5 text-[12px] font-medium text-[var(--text-secondary)]">Valor</div>
+              <div className="grid grid-cols-2 gap-2">
+                {([['true', 'Verdadero', '✓', 'var(--status-good)'], ['false', 'Falso', '✕', 'var(--status-critical)']] as const).map(([v, t, ic, col]) => {
+                  const activo = modo === 'fijar' && String(a.valor) === v;
+                  return (
+                    <button key={v} type="button" onClick={() => onCambio({ modo: 'fijar', valor: v })}
+                      className="ui-foco flex flex-col items-center gap-1 rounded-2xl border-2 py-4 text-[15px] font-medium"
+                      style={{ borderColor: activo ? 'var(--series-1)' : 'var(--border-hairline)', background: activo ? 'color-mix(in srgb, var(--series-1) 7%, var(--surface-1))' : 'var(--surface-1)' }}>
+                      <span className="text-[20px]" style={{ color: col }}>{ic}</span>{t}
+                    </button>
+                  );
+                })}
+              </div>
+              <button type="button" onClick={() => onCambio({ modo: 'borrar', valor: '' })} className="mt-2 text-[12px] underline"
+                style={{ color: modo === 'borrar' ? 'var(--series-1)' : 'var(--text-muted)' }}>{modo === 'borrar' ? '✓ Borrar el valor' : 'Borrar el valor'}</button>
+            </div>
+          )}
+          {def && def.tipo === 'lista' && (
+            <div>
+              <div className="mb-1.5 text-[12px] font-medium text-[var(--text-secondary)]">Valor</div>
+              <div className="space-y-1.5">
+                {[...(def.opciones ?? []).map((o) => ['fijar', o]), ['borrar', '']].map(([m, o]) => {
+                  const activo = m === 'borrar' ? modo === 'borrar' : modo === 'fijar' && a.valor === o;
+                  return (
+                    <button key={`${m}${o}`} type="button" onClick={() => onCambio({ modo: m, valor: o })}
+                      className="ui-foco flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-[14px]"
+                      style={{ borderColor: activo ? 'var(--series-1)' : 'var(--border-hairline)', background: activo ? 'color-mix(in srgb, var(--series-1) 7%, var(--surface-1))' : 'var(--surface-1)' }}>
+                      {m === 'borrar' ? <span className="text-[var(--text-muted)]">Borrar el valor</span> : o}{activo && <span style={{ color: 'var(--series-1)' }}>✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {def && MODOS.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[12px] font-medium text-[var(--text-secondary)]">¿Qué hago con el campo?</div>
+              <FilaChips>
+                {MODOS.map(([m, t]) => (
+                  <Chip key={m} activo={modoVisible === m}
+                    onClick={() => onCambio(m === 'hoy_dias' ? { modo: 'hoy', dias: Number(a.dias) || 7 } : m === 'hoy' ? { modo: 'hoy', dias: 0 } : { modo: m })}>{t}</Chip>
+                ))}
+              </FilaChips>
+              {modo === 'fijar' && def.tipo === 'texto' && (
+                <TextoConVariables valor={String(a.valor ?? '')} onCambio={(v) => onCambio({ valor: v })} linea placeholder="ej. fitness, {{nombre}}…" max={500} />
+              )}
+              {modo === 'fijar' && def.tipo === 'numero' && (
+                <Entrada type="number" inputMode="decimal" value={a.valor ?? ''} onChange={(e) => onCambio({ valor: e.target.value })} placeholder="ej. 20000" aria-label="Número" />
+              )}
+              {(modo === 'sumar' || modo === 'restar') && (
+                <Entrada type="number" inputMode="decimal" value={a.cantidad ?? ''} onChange={(e) => onCambio({ cantidad: e.target.value === '' ? '' : Number(e.target.value) })} placeholder="ej. 1" aria-label="Cantidad" />
+              )}
+              {modo === 'hoy' && Number(a.dias) !== 0 && a.dias !== undefined && (
+                <label className="flex items-center gap-2 text-[13px]">Dentro de
+                  <Entrada type="number" value={a.dias ?? 7} onChange={(e) => onCambio({ dias: Number(e.target.value) || 0 })} className="!w-20" aria-label="Días" /> días
+                </label>
+              )}
+              {modo === 'fijar' && def.tipo === 'fecha' && (
+                <Entrada type="date" value={a.valor ?? ''} onChange={(e) => onCambio({ valor: e.target.value })} aria-label="Fecha" />
+              )}
+              {modo === 'copiar' && <SelectorCampo valor={a.desde ?? ''} ctx={ctx} onElegir={(c) => onCambio({ desde: c })} />}
+              {modo === 'respuesta' && <p className="text-[12px] text-[var(--text-muted)]">Guarda lo último que te escribió (o el comentario que disparó la automatización).</p>}
+            </div>
+          )}
+        </div>
+      </Dialogo>
+      <VentanaCampo abierto={abierto && eligiendo} ctx={ctx} sistema onCerrar={() => { setEligiendo(false); if (!a.campo) onCerrar(); }}
+        onElegir={(c) => {
+          setEligiendo(false);
+          const t = (CAMPOS_SISTEMA.find((x) => x.clave === c) ?? campoDe(ctx, c)).tipo;
+          onCambio({ campo: c, modo: t === 'fecha' ? 'hoy' : 'fijar', valor: t === 'si_no' ? 'true' : '', dias: 0 });
+        }} />
+    </>
   );
 }
 
 function EditorAcciones({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => void; ctx: Ctx }) {
   const acciones: any[] = p.acciones ?? [];
   const [eligiendo, setEligiendo] = useState(!acciones.length);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [campoAbierto, setCampoAbierto] = useState<string | null>(null);
+  useEffect(() => { setEligiendo(!(p.acciones ?? []).length); setAbierta(null); }, [p.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const setA = (as: any[]) => onChange({ ...p, acciones: as });
-  const grupos = [...new Set(ACCIONES.map((a) => a.grupo))];
+  const cambiar = (id: string, c: Record<string, any>) => setA(acciones.map((x) => (x.id === id ? { ...x, ...c } : x)));
+  const enCampo = acciones.find((x) => x.id === campoAbierto);
   return (
     <div className="space-y-2">
-      <Campo etiqueta="Nombre del paso (opcional)">
-        <Entrada value={p.titulo ?? ''} onChange={(e) => onChange({ ...p, titulo: e.target.value.slice(0, 40) })} placeholder="Acciones" />
-      </Campo>
-      <div className="text-[12px] font-medium text-[var(--text-secondary)]">Realiza las siguientes acciones:</div>
+      <div className="text-[12.5px] font-medium text-[var(--text-secondary)]">Realiza las siguientes acciones:</div>
       {acciones.map((a) => {
         const m = ACCIONES.find((x) => x.tipo === a.tipo) ?? { icono: NODOS[a.tipo]?.icono ?? '•', etiqueta: NODOS[a.tipo]?.etiqueta ?? a.tipo };
-        const cambiar = (c: Record<string, any>) => setA(acciones.map((x) => (x.id === a.id ? { ...x, ...c } : x)));
+        const [t, v] = partesAccion(a, ctx);
+        const editaEnVentana = a.tipo === 'campo' || a.tipo === 'borrar_campo';
+        const expandida = abierta === a.id;
         return (
-          <div key={a.id} className="rounded-lg border border-[var(--border-hairline)] p-2.5" style={{ background: 'var(--surface-1)' }}>
-            <div className="mb-1.5 flex items-center gap-1">
-              <span className="min-w-0 flex-1 text-[12px] font-medium">{m.icono} {m.etiqueta}</span>
+          <div key={a.id} className="rounded-xl border border-[var(--border-hairline)]" style={{ background: 'var(--surface-1)' }}>
+            <div className="flex items-center gap-2 px-3 py-2.5">
+              <button type="button" className="ui-foco flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                onClick={() => (editaEnVentana ? setCampoAbierto(a.id) : setAbierta(expandida ? null : a.id))}>
+                <span className="w-6 text-center text-[17px]">{m.icono}</span>
+                <span className="min-w-0">
+                  <span className="block text-[12px] text-[var(--text-muted)]">{t}</span>
+                  <span className="block truncate text-[13.5px]">{v}</span>
+                </span>
+              </button>
               <BotonChico etiqueta="Quitar acción" peligro onClick={() => setA(acciones.filter((x) => x.id !== a.id))}>✕</BotonChico>
             </div>
-            {a.tipo === 'campo' || a.tipo === 'borrar_campo' ? (
-              <div className="space-y-1.5">
-                <SelectorCampo valor={a.campo ?? ''} ctx={ctx} onElegir={(c) => cambiar({ campo: c, valor: campoDe(ctx, c).tipo === 'si_no' ? 'true' : '' })} />
-                {a.tipo === 'campo' && a.campo && <ValorCampo def={campoDe(ctx, a.campo)} valor={a.valor ?? ''} onCambio={(v) => cambiar({ valor: v })} />}
+            {expandida && !editaEnVentana && (
+              <div className="border-t border-[var(--border-hairline)] p-3">
+                <CamposPasoBase p={{ ...a }} ctx={ctx} onChange={(np) => setA(acciones.map((x) => (x.id === a.id ? { ...np, id: a.id, tipo: a.tipo } : x)))} />
               </div>
-            ) : (
-              <CamposPasoBase p={{ ...a }} ctx={ctx} onChange={(np) => setA(acciones.map((x) => (x.id === a.id ? { ...np, id: a.id, tipo: a.tipo } : x)))} />
             )}
           </div>
         );
       })}
-      {eligiendo ? (
-        <div className="rounded-lg border border-[var(--border-hairline)] p-2" style={{ background: 'var(--surface-1)' }}>
-          {grupos.map((g) => (
-            <div key={g} className="mb-1.5">
-              <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{g}</div>
-              {ACCIONES.filter((x) => x.grupo === g).map((x) => (
-                <button key={x.tipo} type="button" onClick={() => { setA([...acciones, { id: uid(), tipo: x.tipo, ...(x.tipo === 'sumar' ? { cantidad: 10, campo: 'puntos' } : {}) }]); setEligiendo(false); }}
-                  className="ui-foco mb-1 flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left hover:border-[var(--series-1)]"
-                  style={{ borderColor: 'var(--border-hairline)' }}>
-                  <span className="w-5 text-center text-[14px]">{x.icono}</span>
-                  <span><span className="block text-[12px] font-medium">{x.etiqueta}</span><span className="block text-[10px] text-[var(--text-muted)]">{x.ayuda}</span></span>
-                </button>
-              ))}
-            </div>
-          ))}
-          {acciones.length > 0 && <button type="button" className="w-full py-1 text-[12px] text-[var(--text-muted)]" onClick={() => setEligiendo(false)}>Cancelar</button>}
-        </div>
-      ) : (
-        <button type="button" onClick={() => setEligiendo(true)}
-          className="ui-foco w-full rounded-lg border border-dashed py-2.5 text-[12px] font-medium"
-          style={{ borderColor: 'color-mix(in srgb, #f4a261 60%, transparent)', background: 'color-mix(in srgb, #f4a261 10%, var(--surface-1))', color: '#b4651f' }}>
-          + Acción
-        </button>
+      <button type="button" onClick={() => setEligiendo(true)}
+        className="ui-foco w-full rounded-xl border border-dashed py-2.5 text-[13px] font-medium"
+        style={{ borderColor: 'color-mix(in srgb, #f59e0b 60%, transparent)', background: 'color-mix(in srgb, #f59e0b 9%, var(--surface-1))', color: '#c2410c' }}>
+        + Acción
+      </button>
+      <VentanaAcciones abierto={eligiendo} onCerrar={() => setEligiendo(false)}
+        onElegir={(tipo) => {
+          const nueva = { id: uid(), tipo, ...(tipo === 'sumar' ? { cantidad: 10, campo: 'puntos' } : {}) };
+          setA([...acciones, nueva]);
+          setEligiendo(false);
+          if (tipo === 'campo') setCampoAbierto(nueva.id); else setAbierta(nueva.id);
+        }} />
+      {enCampo && (
+        <VentanaAccionCampo abierto a={enCampo} ctx={ctx}
+          onCerrar={() => { setCampoAbierto(null); if (!enCampo.campo) setA(acciones.filter((x) => x.id !== enCampo.id)); }}
+          onCambio={(c) => cambiar(enCampo.id, { ...c, ...(enCampo.tipo === 'borrar_campo' ? { tipo: 'campo' } : {}) })} />
       )}
+    </div>
+  );
+}
+
+/** Etiquetas que ya existen, para tocar y elegir (sin el menú nativo del navegador). */
+function SugerenciasEtiqueta({ valor, ctx, onElegir }: { valor: string; ctx: Ctx; onElegir: (t: string) => void }) {
+  const q = valor.trim().toLowerCase();
+  const lista = (ctx.etiquetas ?? []).filter((t) => t.toLowerCase() !== q && (!q || t.toLowerCase().includes(q))).slice(0, 10);
+  if (!lista.length) return null;
+  return (
+    <div>
+      <div className="mb-1 text-[11px] text-[var(--text-muted)]">Tus etiquetas:</div>
+      <FilaChips>{lista.map((t) => <Chip key={t} activo={false} onClick={() => onElegir(t)}>{t}</Chip>)}</FilaChips>
     </div>
   );
 }
@@ -1721,29 +2231,18 @@ function campoDe(ctx: Ctx, clave?: string): CampoUsuario {
   return c ?? { clave: String(clave ?? ''), nombre: String(clave ?? ''), tipo: 'texto' };
 }
 
-function SelectorCampo({ valor, ctx, onElegir }: { valor: string; ctx: Ctx; onElegir: (clave: string) => void }) {
-  const [nuevo, setNuevo] = useState(false);
-  const tipados = ctx.camposUsuario ?? [];
-  const sueltos = (ctx.campos ?? []).filter((c) => !tipados.some((t) => t.clave.toLowerCase() === c.toLowerCase()));
-  const conocido = !valor || tipados.some((t) => t.clave === valor) || sueltos.includes(valor);
+function SelectorCampo({ valor, ctx, onElegir, sistema }: { valor: string; ctx: Ctx; onElegir: (clave: string) => void; sistema?: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const def = valor ? (CAMPOS_SISTEMA.find((c) => c.clave === valor) ?? campoDe(ctx, valor)) : null;
   return (
     <>
-      <Seleccion value={valor ?? ''} aria-label="Campo de usuario" onChange={(e) => (e.target.value === '__nuevo__' ? setNuevo(true) : onElegir(e.target.value))}>
-        <option value="">Elegí el campo…</option>
-        {tipados.length > 0 && (
-          <optgroup label="Campos de usuario">
-            {tipados.map((c) => <option key={c.clave} value={c.clave}>{c.nombre} · {TIPOS_CAMPO[c.tipo]}</option>)}
-          </optgroup>
-        )}
-        {sueltos.length > 0 && (
-          <optgroup label="Otros datos que ya guardaste">
-            {sueltos.map((c) => <option key={c} value={c}>{c}</option>)}
-          </optgroup>
-        )}
-        {!conocido && <option value={valor}>{valor}</option>}
-        <option value="__nuevo__">＋ Crear campo nuevo…</option>
-      </Seleccion>
-      <DialogoCampoNuevo abierto={nuevo} ctx={ctx} onCerrar={() => setNuevo(false)} onCreado={(c) => { setNuevo(false); onElegir(c.clave); }} />
+      <button type="button" onClick={() => setAbierto(true)} aria-label="Campo de usuario"
+        className="ui-control ui-foco flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-[14px] md:h-9 md:text-[13px]">
+        {def && <span className="text-[11px] font-semibold text-[var(--text-muted)]">{ICONO_TIPO[def.tipo]}</span>}
+        <span className={`min-w-0 flex-1 truncate ${def ? '' : 'text-[var(--text-muted)]'}`}>{def ? def.nombre : 'Elegí el campo…'}</span>
+        <span className="text-[12px]" style={{ color: 'var(--series-1)' }}>{def ? 'Cambiar' : 'Elegir'}</span>
+      </button>
+      <VentanaCampo abierto={abierto} ctx={ctx} sistema={sistema} onCerrar={() => setAbierto(false)} onElegir={(c) => { setAbierto(false); onElegir(c); }} />
     </>
   );
 }
@@ -1808,6 +2307,14 @@ function ValorCampo({ def, valor, onCambio }: { def: CampoUsuario; valor: string
       </Seleccion>
     );
   }
+  if (def.tipo === 'fecha') {
+    return (
+      <div className="space-y-1.5">
+        <FilaChips><Chip activo={valor === 'hoy'} onClick={() => onCambio('hoy')}>Hoy</Chip></FilaChips>
+        <Entrada type="date" value={valor === 'hoy' ? '' : valor} onChange={(e) => onCambio(e.target.value)} aria-label="Fecha" />
+      </div>
+    );
+  }
   return (
     <Entrada value={valor} onChange={(e) => onCambio(e.target.value.slice(0, 500))} aria-label="Valor"
       type={def.tipo === 'numero' ? 'number' : 'text'} inputMode={def.tipo === 'numero' ? 'decimal' : undefined}
@@ -1820,6 +2327,7 @@ const OPS_CAMPO: Record<CampoUsuario['tipo'], Array<[string, string]>> = {
   numero: [['mayor_igual', 'es ≥ (o más)'], ['menor_igual', 'es ≤ (o menos)'], ['mayor', 'es mayor que'], ['menor', 'es menor que'], ['igual', 'es igual a'], ['distinto', 'no es'], ['tiene', 'tiene algún valor'], ['vacio', 'no tiene valor']],
   lista: [['igual', 'es'], ['distinto', 'no es'], ['tiene', 'tiene algún valor'], ['vacio', 'no tiene valor']],
   texto: [['tiene', 'tiene algún valor'], ['vacio', 'no tiene valor'], ['igual', 'es exactamente'], ['distinto', 'no es'], ['contiene', 'dice… (contiene)'], ['mayor_igual', 'número ≥'], ['menor_igual', 'número ≤']],
+  fecha: [['antes', 'es antes de'], ['despues', 'es después de'], ['igual', 'es el día'], ['hace_mas', 'fue hace más de (días)'], ['hace_menos', 'fue hace menos de (días)'], ['tiene', 'tiene algún valor'], ['vacio', 'no tiene valor']],
 };
 
 function CondicionCampo({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => void; ctx: Ctx }) {
@@ -1839,6 +2347,8 @@ function CondicionCampo({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
       )}
       {p.campo_nombre && conValor && (op === 'contiene' ? (
         <Entrada value={p.valor ?? ''} onChange={(e) => onChange({ ...p, valor: e.target.value })} placeholder="ej. fitness" aria-label="Valor" />
+      ) : op === 'hace_mas' || op === 'hace_menos' ? (
+        <label className="flex items-center gap-2 text-[13px]"><Entrada type="number" value={p.valor ?? ''} onChange={(e) => onChange({ ...p, valor: e.target.value })} className="!w-24" aria-label="Días" placeholder="7" /> días</label>
       ) : <ValorCampo def={def} valor={String(p.valor ?? '')} onCambio={(v) => onChange({ ...p, valor: v })} />)}
     </div>
   );
