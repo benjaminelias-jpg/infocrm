@@ -34,9 +34,9 @@ export default function MarcoKunfupay({ destinos, ruta, noLeidos, onBuscar, chil
   }, [ruta]);
 
   const app = (
-    <div className="kfp-crm flex min-h-0 flex-1 flex-col">
+    <div className="kfp-crm flex min-h-0 flex-1 flex-col" style={{ background: 'var(--page-plane)' }}>
       <div className="kfp-pestanas sticky top-0 z-30 flex items-stretch gap-2 border-b border-[var(--border-hairline)] px-[var(--kfp-gutter)]" style={{ background: 'var(--page-plane)' }}>
-        <nav aria-label="Secciones del CRM" className="min-w-0 flex-1">
+        <nav aria-label="Secciones del CRM" className="mx-auto w-full min-w-0 max-w-[1030px] flex-1">
           <ul ref={lista} className="sin-barra flex h-full gap-1 overflow-x-auto">
             {destinos.map((d) => {
               const on = activo(d, ruta);
@@ -50,7 +50,7 @@ export default function MarcoKunfupay({ destinos, ruta, noLeidos, onBuscar, chil
                     <span className="relative">
                       <Icono nombre={ICONO[d.a] ?? d.icono} tam={18} />
                       {d.a === '/chat' && noLeidos > 0 && (
-                        <span className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
+                        <span className="absolute -right-2.5 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white"
                           style={{ background: 'var(--status-critical)' }} aria-label={`${noLeidos} sin leer`}>{noLeidos > 99 ? '99+' : noLeidos}</span>
                       )}
                     </span>
@@ -61,14 +61,9 @@ export default function MarcoKunfupay({ destinos, ruta, noLeidos, onBuscar, chil
             })}
           </ul>
         </nav>
-        <button type="button" onClick={onBuscar} aria-label="Buscar un lead (⌘K)" title="Buscar un lead (⌘K)"
-          className="ui-foco my-2 flex shrink-0 items-center gap-2 self-center rounded-full border border-[var(--border-hairline)] bg-[var(--surface-1)] px-3 py-2 text-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-          <Icono nombre="buscar" tam={15} />
-          <span className="hidden lg:inline">Buscar lead</span>
-          <kbd className="hidden rounded border border-[var(--border-hairline)] px-1 text-[10px] font-sans lg:inline">⌘K</kbd>
-        </button>
       </div>
-      <main className="min-w-0 flex-1">{children}</main>
+      {/* Como Auto DM (panel-shell.tsx): contenido de hasta 1030 px, centrado. */}
+      <main className="mx-auto w-full min-w-0 max-w-[1030px] flex-1">{children}</main>
     </div>
   );
 

@@ -30,6 +30,7 @@ const I: Record<string, string> = {
   mas: 'M12 5v14M5 12h14',
   lateral: 'M3 4h18v16H3zM9 4v16',
   menu: 'M3 6h18M3 12h18M3 18h18',
+  regalo: 'M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z',
 };
 const Svg = ({ n, t = 20 }: { n: string; t?: number }) => (
   <svg width={t} height={t} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={I[n]} /></svg>
@@ -39,80 +40,109 @@ const PRINCIPAL = [
   ['inicio', 'Inicio'], ['wallet', 'Wallet'], ['tarjeta', 'Tarjeta'], ['tienda', 'Tienda'], ['afiliacion', 'Afiliación de productos'],
   ['paginas', 'Páginas'], ['analitica', 'Analítica'], ['agencia', 'Agencia'], ['integraciones', 'Integraciones'], ['academia', 'Academia'],
 ] as const;
-const HERRAMIENTAS = [
-  ['explorar', 'Explorar', ''], ['autodm', 'Auto DM', '#0ea5e9'], ['crm', 'CRM', '#734bfc'], ['trafico', 'Traffic RS', '#f97316'], ['telegram', 'Telegram Campaigns', '#229ed9'],
+// Como el panel real (config.tsx): «Explorar» primero, una línea, y después las apps instaladas.
+// Cada app lleva su imagen de 20×20 con radio 4 (acá, un dibujo del mismo tamaño).
+const APPS = [
+  ['autodm', 'Auto DM', 'linear-gradient(135deg,#38bdf8,#0284c7)'],
+  ['crm', 'CRM', 'linear-gradient(135deg,#9c87fe,#5c21e0)'],
+  ['trafico', 'Traffic RS', 'linear-gradient(135deg,#fb923c,#ea580c)'],
+  ['telegram', 'Telegram Campaigns', 'linear-gradient(135deg,#38bdf8,#229ed9)'],
 ] as const;
 
+/**
+ * Réplica fiel del panel de vendedor (verificada por Daneris contra Kunfupay-Nextjs):
+ * fondo blanco, menú lateral pegado (sin tarjeta), barra superior de 64 px del panel
+ * (buscador global, Crear producto, campana, tema, idioma, usuario) y el iframe a
+ * sangre: sin cabecera de la app, sin radio, fondo blanco y sin padding.
+ */
 export default function PanelReplica({ children }: { children: React.ReactNode }) {
-  const [ancho, setAncho] = useState(false);
+  const [ancho, setAncho] = useState(true); // el panel real arranca siempre expandido
+  const [herrAbierto, setHerrAbierto] = useState(true);
   const [aviso, setAviso] = useState('');
   const { tema, cambiar } = useTema();
   const oscuro = tema === 'oscuro' || (tema === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
   const otro = (nombre: string) => { setAviso(`${nombre}: en esta demo solo funciona el CRM.`); window.setTimeout(() => setAviso(''), 2600); };
 
-  const Item = ({ n, nombre, color, on }: { n: string; nombre: string; color?: string; on?: boolean }) => (
+  const Item = ({ n, nombre, fondo, on }: { n: string; nombre: string; fondo?: string; on?: boolean }) => (
     <button type="button" onClick={on ? undefined : () => otro(nombre)} title={ancho ? undefined : nombre} aria-current={on ? 'page' : undefined}
-      className={`ui-foco flex h-11 w-full items-center gap-3 rounded-[14px] text-[13px] transition-colors ${ancho ? 'px-3' : 'justify-center'} ${on
-        ? 'bg-[var(--ink)] font-semibold text-[var(--on-ink)]'
+      className={`ui-foco flex h-11 w-full shrink-0 items-center gap-3 rounded-[10px] text-[14px] transition-colors ${ancho ? 'px-3' : 'justify-center'} ${on
+        ? 'bg-[var(--tint)] font-semibold text-[var(--tint-texto)]'
         : 'text-[var(--text-secondary)] hover:bg-[var(--surface-2)]'}`}>
-      {color ? (
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: on ? 'transparent' : color }}><Svg n={n} t={16} /></span>
+      {fondo ? (
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-white" style={{ background: fondo }}><Svg n={n} t={12} /></span>
       ) : <span className="shrink-0"><Svg n={n} /></span>}
       {ancho && <span className="truncate">{nombre}</span>}
     </button>
   );
 
   return (
-    <div className="kfp-replica flex gap-5 p-0 lg:p-5" style={{ background: 'var(--kfp-fondo-panel)' }}>
-      {/* Menú lateral del panel */}
-      <aside className={`hidden shrink-0 flex-col rounded-[28px] bg-[var(--surface-1)] py-5 lg:flex ${ancho ? 'w-[232px] px-3' : 'w-[84px] px-3'}`}
+    <div className="kfp-replica flex" style={{ background: 'var(--kfp-fondo-panel)' }}>
+      {/* Menú lateral del panel: pegado, sin tarjeta */}
+      <aside className={`hidden shrink-0 flex-col border-r border-[var(--gridline)] bg-[var(--surface-1)] py-4 lg:flex ${ancho ? 'w-[248px] px-3' : 'w-[76px] px-2'}`}
         aria-label="Menú de Kunfupay">
-        <div className={`mb-5 flex items-center gap-2 ${ancho ? 'px-2' : 'justify-center'}`}>
-          <span className="flex h-10 w-10 items-center justify-center rounded-[12px] text-[17px] font-extrabold tracking-tight text-white" style={{ background: '#734bfc' }}>ku</span>
-          {ancho && <span className="text-[16px] font-bold tracking-tight">kunfupay</span>}
+        {/* Con una app abierta, la cabecera es un conmutador Kunfupay ↔ app */}
+        <div className={`mb-4 flex items-center gap-2 ${ancho ? 'px-1' : 'flex-col'}`}>
+          <button type="button" onClick={() => otro('Kunfupay')} className="ui-foco flex items-center gap-2 rounded-[10px] p-1 hover:bg-[var(--surface-2)]" aria-label="Volver a Kunfupay">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[10px] text-[14px] font-extrabold tracking-tight text-white" style={{ background: '#734bfc' }}>ku</span>
+            {ancho && <span className="text-[16px] font-bold tracking-tight">kunfupay</span>}
+          </button>
+          {ancho && <span className="flex-1" />}
+          <span className="flex h-7 w-7 items-center justify-center rounded-[6px] text-white" style={{ background: APPS[1][2] }} title="CRM"><Svg n="crm" t={14} /></span>
+          <button type="button" onClick={() => setAncho((v) => !v)} aria-label={ancho ? 'Achicar el menú' : 'Agrandar el menú'}
+            className="ui-foco flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)]"><Svg n="lateral" t={18} /></button>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto sin-barra">
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto sin-barra">
           {PRINCIPAL.map(([n, nombre]) => <Item key={n} n={n} nombre={nombre} />)}
-          <div className={`my-3 ${ancho ? 'px-3 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]' : 'mx-auto h-px w-8 bg-[var(--border-hairline)]'}`}>{ancho ? 'Herramientas' : ''}</div>
-          {HERRAMIENTAS.map(([n, nombre, color]) => <Item key={n} n={n} nombre={nombre} color={color || undefined} on={n === 'crm'} />)}
+          {ancho ? (
+            <button type="button" onClick={() => setHerrAbierto((v) => !v)} aria-expanded={herrAbierto}
+              className="ui-foco mt-3 flex h-11 w-full shrink-0 items-center gap-2 rounded-[10px] px-3 text-[11px] font-bold uppercase text-[#3f3f46] dark:text-[var(--text-secondary)]" style={{ letterSpacing: '0.12em' }}>
+              <span className="h-[5px] w-[5px] shrink-0 rounded-full" style={{ background: '#734bfc' }} />
+              <span className="flex-1 text-left">Herramientas</span>
+              <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" style={{ transform: herrAbierto ? 'rotate(180deg)' : undefined }}><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+          ) : <div className="mx-auto my-3 h-px w-8 bg-[var(--gridline)]" />}
+          {herrAbierto && (
+            <>
+              <Item n="explorar" nombre="Explorar" />
+              <div className={`my-1 h-px bg-[var(--gridline)] ${ancho ? 'mx-3' : 'mx-auto w-8'}`} />
+              {APPS.map(([n, nombre, fondo]) => <Item key={n} n={n} nombre={nombre} fondo={fondo} on={n === 'crm'} />)}
+            </>
+          )}
         </nav>
-        <button type="button" onClick={() => setAncho((v) => !v)} aria-label={ancho ? 'Achicar el menú' : 'Agrandar el menú'}
-          className={`ui-foco mt-2 flex h-10 items-center gap-3 rounded-[12px] text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] ${ancho ? 'px-3' : 'justify-center'}`}>
-          <Svg n="lateral" t={18} />{ancho && 'Achicar menú'}
-        </button>
-        <div className={`mt-3 flex items-center gap-2 border-t border-[var(--border-hairline)] pt-3 ${ancho ? 'px-2' : 'justify-center'}`}>
-          <span className="flex h-9 w-9 items-center justify-center rounded-full text-[12px] font-semibold text-white" style={{ background: 'linear-gradient(135deg,#734bfc,#a78bfa)' }}>MR</span>
-          {ancho && <span className="min-w-0"><b className="block truncate text-[12px]">Marta Ruiz</b><span className="block truncate text-[11px] text-[var(--text-muted)]">Vendedora</span></span>}
+        {/* Pie del menú: «Invita y gana» (el usuario está en la barra de arriba) */}
+        <div className="mt-2 border-t border-[var(--gridline)] pt-2">
+          <Item n="regalo" nombre="Invita y gana" />
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Barra de arriba del panel */}
-        <header className="kfp-barra flex shrink-0 items-center gap-3 px-4 lg:px-0">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[10px] text-[15px] font-extrabold text-white lg:hidden" style={{ background: '#734bfc' }}>ku</span>
-          <div className="min-w-0 lg:w-[180px]">
-            <div className="hidden text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] sm:block">Herramientas</div>
-            <h1 className="truncate text-[20px] font-bold leading-tight tracking-tight">CRM</h1>
-          </div>
+        {/* Barra superior del panel (la misma en todas las páginas) */}
+        <header className="kfp-barra flex shrink-0 items-center gap-2 border-b border-[var(--gridline)] bg-[var(--surface-1)] px-4 lg:px-5 xl:px-6">
+          <span className="flex h-8 w-8 items-center justify-center rounded-[10px] text-[14px] font-extrabold text-white lg:hidden" style={{ background: '#734bfc' }}>ku</span>
           <button type="button" onClick={() => otro('El buscador del panel')}
-            className="ui-foco hidden h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-[var(--surface-1)] px-5 text-left text-[14px] text-[var(--text-muted)] md:flex">
+            className="ui-foco hidden h-10 w-full max-w-[420px] items-center gap-3 rounded-full bg-[var(--surface-2)] px-4 text-left text-[14px] text-[var(--text-muted)] md:flex">
             <Svg n="buscar" t={18} /><span className="flex-1 truncate">Buscar productos, movimientos, clientes…</span>
-            <kbd className="rounded-md bg-[var(--surface-2)] px-1.5 py-0.5 text-[11px] font-sans">⌘K</kbd>
+            <kbd className="rounded-md bg-[var(--surface-1)] px-1.5 py-0.5 text-[11px] font-sans">⌘K</kbd>
           </button>
-          <span className="flex-1 md:hidden" />
-          <button type="button" onClick={() => cambiar(oscuro ? 'claro' : 'oscuro')} aria-label={oscuro ? 'Modo claro' : 'Modo oscuro'}
-            className="ui-foco flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface-1)]"><Svg n={oscuro ? 'sol' : 'luna'} /></button>
-          <button type="button" onClick={() => otro('Notificaciones')} aria-label="Notificaciones"
-            className="ui-foco relative hidden h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface-1)] sm:flex">
-            <Svg n="campana" /><span className="absolute right-3.5 top-3 h-2 w-2 rounded-full" style={{ background: '#734bfc' }} />
-          </button>
+          <span className="flex-1" />
           <button type="button" onClick={() => otro('Crear producto')}
-            className="ui-foco hidden h-12 shrink-0 items-center gap-2 rounded-full px-6 text-[15px] font-semibold text-white xl:flex" style={{ background: '#734bfc' }}>
+            className="ui-foco hidden h-10 shrink-0 items-center gap-2 rounded-full px-5 text-[14px] font-semibold text-white lg:flex" style={{ background: '#734bfc' }}>
             <Svg n="mas" t={18} />Crear producto
           </button>
+          <button type="button" onClick={() => otro('Notificaciones')} aria-label="Notificaciones"
+            className="ui-foco relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--surface-2)]">
+            <Svg n="campana" /><span className="absolute right-2.5 top-2 h-2 w-2 rounded-full" style={{ background: '#734bfc' }} />
+          </button>
+          <button type="button" onClick={() => cambiar(oscuro ? 'claro' : 'oscuro')} aria-label={oscuro ? 'Modo claro' : 'Modo oscuro'}
+            className="ui-foco flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--surface-2)]"><Svg n={oscuro ? 'sol' : 'luna'} /></button>
+          <button type="button" onClick={() => otro('Idioma')} aria-label="Idioma"
+            className="ui-foco hidden h-10 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-semibold hover:bg-[var(--surface-2)] sm:flex">ES</button>
+          <button type="button" onClick={() => otro('Tu cuenta')} aria-label="Tu cuenta" className="ui-foco ml-1 flex shrink-0 items-center gap-2 rounded-full">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full text-[12px] font-semibold text-white" style={{ background: 'linear-gradient(135deg,#734bfc,#9c87fe)' }}>MR</span>
+          </button>
         </header>
-        {/* Acá el panel real monta el iframe del CRM */}
-        <div className="kfp-marco-app flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:rounded-[28px]" style={{ background: 'var(--page-plane)' }}>
+        {/* Acá el panel real monta el iframe del CRM: a sangre, fondo blanco, sin radio ni padding */}
+        <div className="kfp-marco-app flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden" style={{ background: 'var(--surface-1)' }}>
           {children}
         </div>
       </div>

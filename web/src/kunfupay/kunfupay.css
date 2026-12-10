@@ -7,7 +7,7 @@ html.kfp {
   --kfp-fuente: 'Plus Jakarta Sans', var(--font-jakarta, system-ui), -apple-system, 'Segoe UI', sans-serif;
   --kfp-gutter: 24px;
   --kfp-activo: #734bfc;
-  --kfp-fondo-panel: #f3f3f6;
+  --kfp-fondo-panel: #ffffff;
   --alto-replica: 0px;
 
   --page-plane: #f9f9f9;
@@ -20,12 +20,12 @@ html.kfp {
   --gridline: #ececf1;
   --baseline: #d4d4d8;
   --border-hairline: #ece9fb;
-  --tint: #f1edff;
-  --tint-texto: #5b33e0;
+  --tint: #eae8ff;
+  --tint-texto: #4d1bbc;
   --ink: #18181b;
   --on-ink: #ffffff;
   --accion: #734bfc;
-  --accion-hover: #6236f5;
+  --accion-hover: #9c87fe; /* en Morfeo el hover del primario aclara */
   --series-1: #734bfc;
   --sombra-flotante: 0 16px 40px -16px rgba(55, 30, 160, 0.28);
   --ramp-1: #d9d0ff; --ramp-2: #bcb2ff; --ramp-3: #a08cff; --ramp-4: #8a6dfd;
@@ -54,20 +54,20 @@ html.kfp[data-theme='dark'] {
   --ramp-5: #734bfc; --ramp-6: #8a6dfd; --ramp-7: #a08cff; --ramp-8: #bcb2ff;
 }
 html.kfp body { font-family: var(--kfp-fuente); }
-html.kfp .tarjeta { border-radius: 16px; border-color: var(--border-hairline); }
+html.kfp .tarjeta { border-radius: 20px; border-color: var(--border-hairline); }
 
 /* Alto disponible: la fila de pestañas (y, en la demo, la barra y los márgenes del panel) no cuentan. */
-html.kfp .kfp-crm { --alto-arriba: calc(var(--alto-replica) + 66px); }
-html.kfp .kfp-pestanas { height: 66px; }
+html.kfp .kfp-crm { --alto-arriba: calc(var(--alto-replica) + 53px); }
+html.kfp .kfp-pestanas { height: 53px; } /* igual que Auto DM (panel-header.tsx: h-[53px]) */
 @media (max-width: 900px) { html.kfp { --kfp-gutter: 12px; } }
 
 /* Demo con la réplica del panel: la app vive en una caja con su propio scroll,
    igual que el iframe del panel real. */
-html.kfp .kfp-replica { --alto-replica: 64px; height: 100vh; height: 100dvh; overflow: hidden; }
-html.kfp .kfp-barra { height: 64px; }
+html.kfp .kfp-replica { --alto-replica: 56px; height: 100vh; height: 100dvh; overflow: hidden; }
+html.kfp .kfp-barra { height: 56px; }
 @media (min-width: 1024px) {
-  html.kfp .kfp-replica { --alto-replica: 148px; } /* 20 arriba + 88 barra + 20 + 20 abajo */
-  html.kfp .kfp-barra { height: 88px; margin-bottom: 20px; }
+  html.kfp .kfp-replica { --alto-replica: 64px; } /* barra superior del panel: 56 px móvil, 64 px escritorio */
+  html.kfp .kfp-barra { height: 64px; }
 }
 
 /* ===== Modo fácil (dentro de Kunfupay): letra más grande y menos gris =====
@@ -81,17 +81,15 @@ html.kfp {
 }
 html.kfp[data-theme="dark"] { --text-secondary: #e4e4e7; --text-muted: #c4c4cc; }
 
-html.kfp .kfp-crm main .text-\[10px\] { font-size: 12px; }
+html.kfp .kfp-crm main .text-\[10px\] { font-size: 11px; }
 html.kfp .kfp-crm main .text-\[11px\] { font-size: 13px; }
-html.kfp .kfp-crm main .text-\[12px\] { font-size: 14px; }
-html.kfp .kfp-crm main .text-\[13px\] { font-size: 15px; }
+html.kfp .kfp-crm main .text-\[12px\] { font-size: 13px; }
+html.kfp .kfp-crm main .text-\[13px\] { font-size: 14px; }
 html.kfp .kfp-crm main .text-\[14px\] { font-size: 16px; }
 html.kfp .kfp-crm main .text-xs { font-size: 13px; }
-html.kfp .kfp-crm main .text-sm { font-size: 15px; }
-html.kfp .kfp-crm main h1 { font-size: 26px; }
-/* Pestañas de arriba más grandes y fáciles de tocar */
-html.kfp .kfp-pestanas a { font-size: 14px; padding-left: 16px; padding-right: 16px; }
-html.kfp .kfp-pestanas a svg { width: 22px; height: 22px; }
+html.kfp .kfp-crm main .text-sm { font-size: 14px; }
+html.kfp .kfp-crm main h1 { font-size: 22px; }
+/* La fila de pestañas va exactamente como Auto DM: ícono 18 px, texto 12 px. */
 /* Diálogos y menús flotantes también */
-html.kfp [role="dialog"] .text-\[12px\], html.kfp [role="menu"] .text-\[12px\] { font-size: 14px; }
-html.kfp [role="dialog"] .text-\[13px\], html.kfp [role="menu"] .text-\[13px\] { font-size: 15px; }
+html.kfp [role="dialog"] .text-\[12px\], html.kfp [role="menu"] .text-\[12px\] { font-size: 13px; }
+html.kfp [role="dialog"] .text-\[13px\], html.kfp [role="menu"] .text-\[13px\] { font-size: 14px; }
