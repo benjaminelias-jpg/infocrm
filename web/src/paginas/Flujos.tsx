@@ -70,7 +70,7 @@ const PLANTILLAS: Plantilla[] = [
   {
     slug: 'lead-magnet-filtro', nombre: 'Lead magnet con filtro y seguimiento', icono: '🧲', disparo: 'comentario', palabra_clave: 'GUIA',
     requiere: ['audio', 'leadmagnet'],
-    desc: 'Comentan GUIA → una pregunta que filtra (etiqueta según lo que toca) → pasa de etapa → tu audio y tu lead magnet. Si agradece, a las 20 h le preguntás cómo le fue; si no responde en 22 h, seguimiento y otra etiqueta.',
+    desc: 'Comentan GUIA → una pregunta que filtra (etiqueta según lo que toca) → tu audio y tu lead magnet. Si agradece, a las 20 h le preguntás cómo le fue; si no responde en 22 h, seguimiento y otra etiqueta.',
     pasos: () => [
       n('responder_comentario', { texto: '¡Te escribí por DM! 📩' }),
       n('pregunta', { texto: '¡Hola {{nombre}}! 👋 Antes de pasarte la guía, contame: ¿ya vendés algún curso o servicio?', opciones: [
@@ -166,10 +166,9 @@ const PLANTILLAS: Plantilla[] = [
 
 const NOMBRE_REQUISITO: Record<Requisito, string> = { audio: 'un audio 🎙️', pdf: 'una guía en PDF 📄', leadmagnet: 'tu lead magnet 🧲' };
 
+/** Pasos que tiene la plantilla ya armada en la pizarra (formato nuevo: mensajes y acciones juntos). */
 function contarPasos(pasos: any[]): number {
-  return (pasos ?? []).reduce((s: number, p: any) => s + (p.tipo === 'inicio' ? 0 : 1)
-    + (p.tipo === 'pregunta' ? (p.opciones ?? []).reduce((a: number, o: any) => a + contarPasos(o.pasos ?? []), 0) : 0)
-    + contarPasos(p.sin ?? []), 0);
+  return modernizar(arbolAGrafo(pasos)).filter((n) => n.tipo !== 'inicio').length;
 }
 
 const pasosVacios = (): Paso[] => [{ id: 'inicio', tipo: 'inicio', x: 0, y: 0, siguiente: null }];
