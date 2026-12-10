@@ -52,10 +52,12 @@ function firmaValida(crudo: string, firma: string, secreto: string): boolean {
  * Normaliza el árbol y lo revisa. Si algo falta, el flujo se guarda igual
  * (no se pierde trabajo) pero EN PAUSA, para que nunca corra roto.
  */
-function prepararFlujo<T extends { pasos?: any[]; activo?: boolean }>(d: T, extra: Array<{ nodo: string | null; texto: string }> = []) {
+function prepararFlujo<T extends { pasos?: any[]; activo?: boolean; disparo?: string }>(
+  d: T, extra: Array<{ nodo: string | null; texto: string }> = [], disparo: string | null = d.disparo ?? null,
+) {
   if (!d.pasos) return { datos: d, avisos: [] as string[], marcados: [] as string[], advertencias: [] as Array<{ nodo: string | null; texto: string }> };
   const pasos = normalizarPasos(d.pasos);
-  const problemas = [...validarFlujoDetallado(pasos), ...extra];
+  const problemas = [...validarFlujoDetallado(pasos, { disparo }), ...extra];
   const avisos = problemas.map((p) => p.texto);
   const marcados = [...new Set(problemas.map((p) => p.nodo).filter((x): x is string => !!x))];
   const datos = { ...d, pasos, ...(avisos.length && d.activo !== false ? { activo: false } : {}) };
@@ -73,30 +75,48 @@ async function revisarReferencias(cuentaId: string, pasos: any[] | undefined) {
   const out: Array<{ nodo: string | null; texto: string }> = [];
   if (!pasos?.length) return out;
   const nodos = normalizarPasos(pasos);
-  const slugs = [...new Set(nodos.filter((p) => p.tipo === 'mover_etapa' && p.etapa_slug).map((p) => String(p.etapa_slug)))];
-  const recursos = [...new Set(nodos.filter((p) => p.tipo === 'enviar_recurso' && p.recurso_id).map((p) => String(p.recurso_id)))];
-  if (slugs.length) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // Qué apunta a qué: pasos viejos y lo que va adentro de un «Mensaje» (bloques) o de «Acciones».
+  const etapas: Array<{ nodo: string; slug: string; texto: string }> = [];
+  const recursos: Array<{ nodo: string; id: string; texto: string }> = [];
+  const calendarios: Array<{ nodo: string; id: string; texto: string }> = [];
+  for (const p of nodos) {
+    if (p.tipo === 'mover_etapa' && p.etapa_slug) etapas.push({ nodo: p.id, slug: String(p.etapa_slug), texto: 'Mover de etapa: esa etapa ya no existe. Elegí otra.' });
+    if (p.tipo === 'enviar_recurso' && p.recurso_id) recursos.push({ nodo: p.id, id: String(p.recurso_id), texto: 'Mandar audio o recurso: ese recurso ya no existe. Elegí otro.' });
+    if (p.tipo === 'acciones') {
+      (p.acciones ?? []).forEach((a: any, j: number) => {
+        if (a.tipo === 'mover_etapa' && a.etapa_slug) etapas.push({ nodo: p.id, slug: String(a.etapa_slug), texto: `Acciones: la etapa de la acción ${j + 1} ya no existe. Elegí otra.` });
+      });
+    }
+    if (p.tipo === 'mensaje') {
+      (p.bloques ?? []).forEach((b: any, j: number) => {
+        if (['imagen', 'archivo', 'audio', 'video'].includes(b.tipo) && b.recurso_id) recursos.push({ nodo: p.id, id: String(b.recurso_id), texto: `Mensaje: el archivo del bloque ${j + 1} ya no existe. Elegí otro.` });
+        if (b.tipo === 'calendario' && b.calendario_id) calendarios.push({ nodo: p.id, id: String(b.calendario_id), texto: `Mensaje: el calendario del bloque ${j + 1} ya no existe. Elegí otro.` });
+      });
+    }
+  }
+  if (etapas.length) {
+    const slugs = [...new Set(etapas.map((e) => e.slug))];
     const filas = await query(`SELECT DISTINCT e.slug FROM etapas e JOIN pipelines p ON p.id = e.pipeline_id
                                 WHERE e.cuenta_id = $1 AND p.activo AND e.slug = ANY($2::text[])`, [cuentaId, slugs]);
     const existen = new Set(filas.map((f: any) => f.slug));
-    for (const p of nodos) {
-      if (p.tipo === 'mover_etapa' && p.etapa_slug && !existen.has(String(p.etapa_slug))) {
-        out.push({ nodo: p.id, texto: 'Mover de etapa: esa etapa ya no existe. Elegí otra.' });
-      }
-    }
+    for (const e of etapas) if (!existen.has(e.slug)) out.push({ nodo: e.nodo, texto: e.texto });
   }
   if (recursos.length) {
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const validos = recursos.filter((r) => uuid.test(r));
+    const validos = [...new Set(recursos.map((r) => r.id))].filter((r) => uuid.test(r));
     const filas = validos.length
       ? await query(`SELECT id FROM recursos WHERE cuenta_id = $1 AND id = ANY($2::uuid[])`, [cuentaId, validos])
       : [];
     const existen = new Set(filas.map((f: any) => String(f.id)));
-    for (const p of nodos) {
-      if (p.tipo === 'enviar_recurso' && p.recurso_id && !existen.has(String(p.recurso_id))) {
-        out.push({ nodo: p.id, texto: 'Mandar audio o recurso: ese recurso ya no existe. Elegí otro.' });
-      }
-    }
+    for (const r of recursos) if (!existen.has(r.id)) out.push({ nodo: r.nodo, texto: r.texto });
+  }
+  if (calendarios.length) {
+    const validos = [...new Set(calendarios.map((c) => c.id))].filter((c) => uuid.test(c));
+    const filas = validos.length
+      ? await query(`SELECT id FROM calendarios WHERE cuenta_id = $1 AND id = ANY($2::uuid[])`, [cuentaId, validos])
+      : [];
+    const existen = new Set(filas.map((f: any) => String(f.id)));
+    for (const c of calendarios) if (!existen.has(c.id)) out.push({ nodo: c.nodo, texto: c.texto });
   }
   return out;
 }
@@ -274,12 +294,16 @@ export default async function rutasInstagram(app: FastifyInstance) {
     let advertencias: Array<{ nodo: string | null; texto: string }> = [];
     if (d.pasos) {
       const refs = await revisarReferencias(req.sesion.cuentaId, d.pasos);
-      ({ datos: d, avisos, marcados, advertencias } = prepararFlujo(d, refs));
-    } else if (d.activo === true) {
-      // Activar un flujo guardado con problemas: se revisa antes.
-      const actual = await queryOne(`SELECT pasos FROM flujos WHERE cuenta_id=$1 AND id=$2`, [req.sesion.cuentaId, id]);
-      avisos = validarFlujo(normalizarPasos(actual?.pasos ?? []));
-      if (avisos.length) d = { ...d, activo: false };
+      // El disparador decide reglas (p. ej. el primer mensaje con botones no aplica a «manual»).
+      const disparo = d.disparo ?? (await queryOne(`SELECT disparo FROM flujos WHERE cuenta_id=$1 AND id=$2`, [req.sesion.cuentaId, id]))?.disparo ?? null;
+      ({ datos: d, avisos, marcados, advertencias } = prepararFlujo(d, refs, disparo));
+    } else if (d.activo === true || d.disparo !== undefined) {
+      // Activar un flujo guardado con problemas (o cambiarle el disparador): se revisa antes.
+      const actual = await queryOne(`SELECT pasos, disparo, activo FROM flujos WHERE cuenta_id=$1 AND id=$2`, [req.sesion.cuentaId, id]);
+      avisos = validarFlujo(normalizarPasos(actual?.pasos ?? []), { disparo: d.disparo ?? actual?.disparo });
+      const quedaActivo = d.activo === true || (d.activo === undefined && actual?.activo);
+      if (avisos.length && quedaActivo) d = { ...d, activo: false };
+      else if (d.activo !== true) avisos = [];
     }
     const campos = Object.keys(d);
     if (campos.length === 0) throw peticionInvalida('Nada que actualizar');

@@ -15,7 +15,15 @@ function describirPrimerPaso(p: any): string {
   switch (p.tipo) {
     case 'esperar_respuesta': return lim ? `Espera su respuesta ${horas(lim)}` : 'Espera su respuesta';
     case 'esperar_agenda': return lim ? `Espera a que agende ${horas(lim)}` : 'Espera a que agende';
-    case 'esperar': return `Espera ${horas(Math.max(0, Number(p.minutos) || 0))}`;
+    case 'esperar': return Number(p.segundos) > 0
+      ? `Espera ${Number(p.segundos) < 60 ? `${Number(p.segundos)} s` : horas(Math.round(Number(p.segundos) / 60))}`
+      : `Espera ${horas(Math.max(0, Number(p.minutos) || 0))}`;
+    case 'mensaje': {
+      const t = (Array.isArray(p.bloques) ? p.bloques : []).find((b: any) => b?.tipo === 'texto');
+      if (p.espera === 'respuesta') return t ? `Le pregunta «${corto(t.texto)}»` : 'Le pregunta algo';
+      return t ? `Le escribe «${corto(t.texto)}»` : 'Le manda un mensaje';
+    }
+    case 'acciones': return 'Hace acciones (etiquetas, campos…)';
     case 'enviar_dm': return `Le escribe «${corto(p.texto)}»`;
     case 'pregunta': return `Le pregunta «${corto(p.texto)}»`;
     case 'enviar_recurso': return 'Le manda un audio o recurso';
@@ -343,9 +351,9 @@ export default async function rutasUx_chat(app: FastifyInstance) {
         id: f.id, nombre: f.nombre, disparo: f.disparo, activo: f.activo, palabra_clave: f.palabra_clave,
         veces_a_mano: f.veces_a_mano,
         pasos: nodos.length,
-        mensajes: nodos.filter((n: any) => ['enviar_dm', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'entregar_recurso'].includes(n.tipo)).length,
+        mensajes: nodos.filter((n: any) => ['enviar_dm', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'entregar_recurso', 'mensaje'].includes(n.tipo)).length,
         primer_paso: primero ? describirPrimerPaso(primero) : null,
-        problema: nodos.length ? (validarFlujo(normalizarPasos(f.pasos ?? []))[0] ?? null) : 'Todavía no tiene pasos.',
+        problema: nodos.length ? (validarFlujo(normalizarPasos(f.pasos ?? []), { disparo: 'manual' })[0] ?? null) : 'Todavía no tiene pasos.',
       };
     });
   });

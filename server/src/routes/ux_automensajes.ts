@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { query } from '../db/pool.js';
+import { query, queryOne } from '../db/pool.js';
 import { guardarMenuChat, leerMenuChat } from '../modules/menu_chat.js';
 import { simularPasos, advertenciasFlujo, normalizarPasos, validarFlujoDetallado } from '../modules/instagram_dm.js';
 
@@ -48,19 +48,45 @@ export default async function rutasUx_automensajes(app: FastifyInstance) {
     return filas.map((f: any) => f.nombre);
   });
 
+  // Campos de usuario con tipo (como en ManyChat): texto, número, verdadero/falso o lista.
+  // La «clave» es el nombre con que se guarda en leads.campos (puede ser «Nicho», como los de siempre).
+  app.get('/campos-usuario', async (req) => {
+    const fila = await queryOne(`SELECT campos_usuario FROM cuentas WHERE id = $1`, [req.sesion.cuentaId]);
+    return Array.isArray(fila?.campos_usuario) ? fila.campos_usuario : [];
+  });
+  app.put('/campos-usuario', async (req) => {
+    const campo = z.object({
+      clave: z.string().trim().min(1, 'Poné el nombre del campo').max(40),
+      nombre: z.string().trim().min(1, 'Poné el nombre del campo').max(40),
+      tipo: z.enum(['texto', 'numero', 'si_no', 'lista']),
+      opciones: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    });
+    const d = z.object({ campos: z.array(campo).max(100) }).parse(req.body ?? {});
+    // Sin repetidos (mayúsculas/minúsculas dan igual): gana el último.
+    const porClave = new Map<string, z.infer<typeof campo>>();
+    for (const c of d.campos) porClave.set(c.clave.toLowerCase(), c);
+    const campos = [...porClave.values()].map((c) => ({
+      clave: c.clave, nombre: c.nombre, tipo: c.tipo,
+      ...(c.tipo === 'lista' ? { opciones: [...new Set(c.opciones ?? [])] } : {}),
+    }));
+    await query(`UPDATE cuentas SET campos_usuario = $2::jsonb WHERE id = $1`, [req.sesion.cuentaId, JSON.stringify(campos)]);
+    return campos;
+  });
+
   app.post('/simular', async (req) => {
     const d = z.object({
       pasos: z.array(z.object({ tipo: z.string() }).passthrough()).max(200),
       respuestas: z.record(z.string()).optional(),
       texto: z.string().max(1000).optional(),
       nombre: z.string().max(120).optional(),
+      disparo: z.string().max(30).optional(),
     }).parse(req.body);
     const r = await simularPasos(req.sesion.cuentaId, d.pasos, { respuestas: d.respuestas, texto: d.texto }, d.nombre ?? 'Prueba');
     const pasos = normalizarPasos(d.pasos);
     return {
       ...r,
       // Lo que habría que completar antes de activarlo (para mostrarlo en la prueba).
-      problemas: validarFlujoDetallado(pasos),
+      problemas: validarFlujoDetallado(pasos, { disparo: d.disparo }),
       advertencias: advertenciasFlujo(pasos),
     };
   });

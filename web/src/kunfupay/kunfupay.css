@@ -182,3 +182,13 @@ html.kfp .kfp-lienzo .react-flow { --xy-background-color: var(--surface-2); }
 /* Burbujas: 14 px en escritorio (el «modo fácil» las llevaba a 16). */
 html.kfp .kfp-crm main .kfp-burbuja { font-size: 14px; }
 @media (max-width: 767px) { html.kfp .kfp-crm main .kfp-burbuja { font-size: 15px; } }
+
+/* ----- Automatizaciones: arrastrar una a una carpeta ----- */
+html.kfp .kfp-destino { border-radius: 22px; transition: background-color 0.12s, outline-color 0.12s; }
+html.kfp .kfp-destino[data-destino] { outline: 2px dashed color-mix(in srgb, var(--accion) 35%, transparent); outline-offset: 5px; }
+html.kfp .kfp-destino[data-destino='activo'] { outline: 2px solid var(--accion); background: color-mix(in srgb, var(--accion) 6%, transparent); }
+html.kfp .kfp-hueco { border-style: dashed; box-shadow: none; }
+html.kfp .kfp-soltar {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; background: var(--tint); color: var(--tint-texto);
+}

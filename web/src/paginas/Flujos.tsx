@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtNum, hace, plural } from '../api';
 import Cabecera from '../componentes/Cabecera';
-import { DISPAROS, NODOS, arbolAGrafo, conVariables, uid, type Ctx, type Paso } from '../componentes/pizarra/modelo';
+import { DISPAROS, NODOS, arbolAGrafo, conVariables, modernizar, ordenar, uid, type CampoUsuario, type Ctx, type Paso } from '../componentes/pizarra/modelo';
 import Automatizaciones from './Automatizaciones';
 import GuiaInstagram from '../componentes/integraciones/GuiaInstagram';
 import MenuChat from '../componentes/MenuChat';
@@ -145,17 +145,21 @@ const PLANTILLAS: Plantilla[] = [
     slug: 'historias', nombre: 'Respuesta a historias', icono: '⭕', disparo: 'historia', palabra_clave: '',
     desc: 'Cada vez que alguien responde una historia, le contestás al instante y avisás al setter.',
     pasos: () => [
-      n('enviar_dm', { texto: '¡Gracias por responder, {{nombre}}! 🙌 ¿Qué te gustaría lograr?' }),
-      n('notificar', { texto: 'Respondió una historia' }),
+      n('pregunta', { texto: '¡Gracias por responder, {{nombre}}! 🙌 ¿Querés que te cuente cómo te puedo ayudar?', opciones: [op('¡Sí, contame!', [
+        n('enviar_dm', { texto: '¡Genial! Contame: ¿qué te gustaría lograr?' }),
+        n('notificar', { texto: 'Respondió una historia' }),
+      ])] }),
     ],
   },
   {
     slug: 'venta-link', nombre: 'Venta directa con link', icono: '💳', disparo: 'dm', palabra_clave: 'PRECIO, LINK',
     desc: 'Te piden el precio por DM → le mandás el link de pago y avisás al equipo.',
     pasos: () => [
-      n('enviar_dm', { texto: '¡Hola {{nombre}}! Te paso todo 👇\n\nCurso: …\nPrecio: …\nLink de pago: https://' }),
-      n('etiquetar', { etiqueta: 'pidió-precio' }),
-      n('notificar', { texto: 'Pidió el precio: hacer seguimiento' }),
+      n('pregunta', { texto: '¡Hola {{nombre}}! 👋 ¿Te paso el precio y el link para sumarte?', opciones: [op('Sí, pasámelo', [
+        n('enviar_dm', { texto: 'Te paso todo 👇\n\nCurso: …\nPrecio: …\nLink de pago: https://' }),
+        n('etiquetar', { etiqueta: 'pidió-precio' }),
+        n('notificar', { texto: 'Pidió el precio: hacer seguimiento' }),
+      ])] }),
     ],
   },
 ];
@@ -213,7 +217,7 @@ export default function Flujos() {
 
   const cargar = useCallback(async () => {
     try {
-      const [f, rec, pipes, et, cont, est, campos] = await Promise.all([
+      const [f, rec, pipes, et, cont, est, campos, camposUsuario] = await Promise.all([
         api<any[]>('/flujos'),
         api<any[]>('/recursos').catch(() => []),
         api<any[]>('/pipelines').catch(() => []),
@@ -221,6 +225,7 @@ export default function Flujos() {
         api<any>('/contenidos').catch(() => []),
         api<any>('/instagram/estado').catch(() => null),
         api<string[]>('/ux/automensajes/campos').catch(() => []),
+        api<CampoUsuario[]>('/ux/automensajes/campos-usuario').catch(() => [] as CampoUsuario[]),
       ]);
       setFlujos(f);
       // Todas las etapas, con su pipeline (el predeterminado primero).
@@ -233,6 +238,14 @@ export default function Flujos() {
         etiquetas: (et ?? []).map((x: any) => (typeof x === 'string' ? x : x.etiqueta ?? x.nombre)).filter(Boolean),
         contenidos: Array.isArray(cont) ? cont : cont?.contenidos ?? [],
         campos,
+        camposUsuario: Array.isArray(camposUsuario) ? camposUsuario : [],
+        crearCampoUsuario: async (c: CampoUsuario) => {
+          // Se guarda la lista completa (la del servidor + el nuevo) y queda para todas las automatizaciones.
+          const actuales = await api<CampoUsuario[]>('/ux/automensajes/campos-usuario').catch(() => [] as CampoUsuario[]);
+          const lista = [...(Array.isArray(actuales) ? actuales : []).filter((x) => x.clave.toLowerCase() !== c.clave.toLowerCase()), c];
+          await api('/ux/automensajes/campos-usuario', { method: 'PUT', json: { campos: lista } });
+          setCtx((x) => (x ? { ...x, camposUsuario: lista } : x));
+        },
         recargarRecursos: async () => {
           const r = await api<any[]>('/recursos');
           setCtx((c) => ({ ...c, recursos: r }));
@@ -463,26 +476,45 @@ function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
   const [nuevaCarpeta, setNuevaCarpeta] = useState<{ para?: any } | null>(null);
   const [nombre, setNombre] = useState('');
   const [q, setQ] = useState('');
+  // Arrastrar y soltar: qué automatización se arrastra y sobre qué destino está.
+  const [arrastrando, setArrastrando] = useState<any | null>(null);
+  const [sobre, setSobre] = useState<string | null>(null);
+  // Movimientos ya hechos en pantalla mientras el servidor confirma (se ven al instante).
+  const [movidos, setMovidos] = useState<Record<string, string | null>>({});
 
+  const lista = useMemo(() => flujos.map((f) => (f.id in movidos ? { ...f, carpeta: movidos[f.id] } : f)), [flujos, movidos]);
   const carpetas = useMemo(() => {
-    const deFlujos = flujos.map((f) => f.carpeta).filter(Boolean) as string[];
+    const deFlujos = lista.map((f) => f.carpeta).filter(Boolean) as string[];
     return [...new Set([...deFlujos, ...vacias])].sort((a, b) => a.localeCompare(b, 'es'));
-  }, [flujos, vacias]);
-  const filtrados = flujos.filter((f) => !q.trim() || `${f.nombre} ${f.palabra_clave ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  }, [lista, vacias]);
+  const buscando = !!q.trim();
+  const filtrados = lista.filter((f) => !buscando || `${f.nombre} ${f.palabra_clave ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
 
-  async function mover(fl: any, carpeta: string | null) {
+  function recordarVacia(c: string) {
+    setVacias((v) => { if (v.includes(c)) return v; const nuevas = [...v, c]; guardarCarpetasVacias(nuevas); return nuevas; });
+  }
+  async function mover(fl: any, carpeta: string | null, conDeshacer = true) {
+    const antes: string | null = fl.carpeta ?? null;
+    if (antes === carpeta) return;
+    // Si era la última de su carpeta, la carpeta queda (vacía) y no desaparece de golpe.
+    if (antes && lista.filter((f) => f.carpeta === antes).length === 1) recordarVacia(antes);
+    setMovidos((m) => ({ ...m, [fl.id]: carpeta }));
     try {
       await api(`/flujos/${fl.id}`, { method: 'PATCH', json: { carpeta } });
       await onCambio();
-      aviso.exito(carpeta ? `«${fl.nombre}» está en «${carpeta}»` : `«${fl.nombre}» salió de la carpeta`);
+      const texto = carpeta ? `«${fl.nombre}» está en «${carpeta}»` : `«${fl.nombre}» salió de la carpeta`;
+      if (conDeshacer) aviso.exito(texto, { texto: 'Deshacer', onClick: () => { void mover({ ...fl, carpeta }, antes, false); } });
+      else aviso.exito(texto);
     } catch (e: any) { aviso.error(e.message); }
+    finally { setMovidos((m) => { const x = { ...m }; delete x[fl.id]; return x; }); }
   }
   async function crearCarpeta() {
     const n = nombre.trim().slice(0, 60);
     if (!n) return;
-    const nuevas = [...new Set([...vacias, n])]; setVacias(nuevas); guardarCarpetasVacias(nuevas);
+    recordarVacia(n);
     const para = nuevaCarpeta?.para; setNuevaCarpeta(null); setNombre('');
-    if (para) await mover(para, n); else aviso.exito(`Carpeta «${n}» creada. Mové una automatización con el botón ⋯`);
+    setCerradas((s) => { const x = new Set(s); x.delete(n); return x; });
+    if (para) await mover(para, n); else aviso.exito(`Carpeta «${n}» creada. Arrastrá una automatización adentro.`);
   }
   function borrarCarpetaVacia(c: string) {
     const nuevas = vacias.filter((x) => x !== c); setVacias(nuevas); guardarCarpetasVacias(nuevas);
@@ -501,10 +533,37 @@ function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
     try { await api(`/flujos/${fl.id}`, { method: 'DELETE' }); await onCambio(); aviso.exito(`«${fl.nombre}» borrada`); } catch (e: any) { aviso.error(e.message); }
   }
 
+  // ---- Arrastrar y soltar (mouse/trackpad). En el celular sigue el menú ⋯ «Mover a…».
+  function empezar(fl: any) {
+    // Se marca un instante después: si el DOM cambia en el mismo dragstart, Chrome corta el arrastre.
+    window.setTimeout(() => setArrastrando(fl), 0);
+  }
+  function terminar() { setArrastrando(null); setSobre(null); }
+  /** Props para que un bloque reciba la automatización que se suelta encima. */
+  function destino(clave: string, alSoltar: (fl: any) => void) {
+    if (!arrastrando) return {};
+    return {
+      'data-destino': sobre === clave ? 'activo' : 'si',
+      onDragOver: (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (sobre !== clave) setSobre(clave); },
+      onDragLeave: (e: React.DragEvent) => {
+        // Algunos navegadores no dicen a dónde se fue (relatedTarget vacío): se mira si el puntero quedó afuera.
+        const el = e.currentTarget as HTMLElement;
+        const a = e.relatedTarget as Node | null;
+        const r = el.getBoundingClientRect();
+        const fuera = a ? !el.contains(a) : (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom);
+        if (fuera) setSobre((s) => (s === clave ? null : s));
+      },
+      onDrop: (e: React.DragEvent) => { e.preventDefault(); const fl = arrastrando; terminar(); if (fl) alSoltar(fl); },
+    };
+  }
+
   const grupos: Array<{ carpeta: string | null; items: any[] }> = [
-    ...carpetas.map((c) => ({ carpeta: c, items: filtrados.filter((f) => f.carpeta === c) })),
+    ...carpetas.map((c) => ({ carpeta: c, items: filtrados.filter((f) => f.carpeta === c) }))
+      // Buscando, solo las carpetas con resultados (no «Carpeta vacía» engañosa).
+      .filter((g) => !buscando || g.items.length > 0),
     { carpeta: null, items: filtrados.filter((f) => !f.carpeta || !carpetas.includes(f.carpeta)) },
   ];
+  const sinCarpeta = grupos[grupos.length - 1];
   const alternar = (c: string) => setCerradas((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
 
   return (
@@ -528,42 +587,71 @@ function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
           <p className="max-w-md text-[16px] text-[var(--text-secondary)]">Ejemplo: alguien comenta «GUÍA» en tu reel y le llega la guía por mensaje, sola.</p>
           <Boton variante="primario" onClick={onNuevo} className="!h-12 !px-6 !text-[16px]">＋ Empezar</Boton>
         </div>
-      ) : grupos.map((g) => {
-        if (g.carpeta === null && g.items.length === 0) return null;
-        const abierta = g.carpeta === null || !cerradas.has(g.carpeta);
-        return (
-          <section key={g.carpeta ?? '__sin'}>
-            {g.carpeta !== null && (
-              <div className="mb-2 flex items-center gap-2">
-                <button type="button" onClick={() => alternar(g.carpeta!)} aria-expanded={abierta}
-                  className="kfp-fs-14 ui-foco flex items-center gap-2 rounded-lg px-1 py-0.5 font-semibold text-[var(--text-primary)]">
-                  <span aria-hidden>{abierta ? '📂' : '📁'}</span>{g.carpeta}
-                  <span className="kfp-fs-13 font-normal text-[var(--text-muted)]">({g.items.length})</span>
-                </button>
-                {g.items.length === 0 && vacias.includes(g.carpeta) && (
-                  <button type="button" onClick={() => borrarCarpetaVacia(g.carpeta!)} className="kfp-fs-13 ui-foco text-[var(--text-muted)] underline">Quitar carpeta</button>
+      ) : (
+        <>
+          {grupos.map((g) => {
+            if (g.carpeta === null && g.items.length === 0) return null;
+            const clave = g.carpeta ?? '__sin';
+            const abierta = g.carpeta === null || !cerradas.has(g.carpeta);
+            const activo = sobre === clave;
+            return (
+              <section key={clave} className="kfp-destino" aria-label={g.carpeta ? `Carpeta ${g.carpeta}` : 'Sin carpeta'}
+                {...((arrastrando?.carpeta ?? null) !== g.carpeta ? destino(clave, (fl) => { void mover(fl, g.carpeta); }) : {})}>
+                {g.carpeta !== null ? (
+                  <div className="mb-2 flex items-center gap-2">
+                    <button type="button" onClick={() => alternar(g.carpeta!)} aria-expanded={abierta}
+                      className="kfp-fs-14 ui-foco flex items-center gap-2 rounded-lg px-1 py-0.5 font-semibold text-[var(--text-primary)]">
+                      <span aria-hidden>{abierta || activo ? '📂' : '📁'}</span>{g.carpeta}
+                      <span className="kfp-fs-13 font-normal text-[var(--text-muted)]">({g.items.length})</span>
+                    </button>
+                    {activo && <span className="kfp-soltar">Soltá para mover acá</span>}
+                    {!arrastrando && g.items.length === 0 && vacias.includes(g.carpeta) && (
+                      <button type="button" onClick={() => borrarCarpetaVacia(g.carpeta!)} className="kfp-fs-13 ui-foco text-[var(--text-muted)] underline">Quitar carpeta</button>
+                    )}
+                  </div>
+                ) : carpetas.length > 0 && (
+                  <div className="mb-2 flex items-center gap-2 px-1">
+                    <h3 className="kfp-fs-14 font-semibold">Sin carpeta</h3>
+                    {activo ? <span className="kfp-soltar">Soltá para sacarla de la carpeta</span>
+                      : <span className="kfp-fs-13 hidden text-[var(--text-muted)] md:inline">· arrastralas a una carpeta para ordenarlas</span>}
+                  </div>
                 )}
-              </div>
-            )}
-            {g.carpeta !== null && carpetas.length > 0 && g.items.length === 0 && abierta && (
-              <p className="kfp-marco kfp-fs-13 px-4 py-3 text-[var(--text-muted)]">Carpeta vacía. Para meter una automatización, tocá ⋯ y «Mover a carpeta».</p>
-            )}
-            {g.carpeta === null && carpetas.length > 0 && <h3 className="kfp-fs-14 mb-2 px-1 font-semibold">Sin carpeta</h3>}
-            {abierta && g.items.length > 0 && (
-              <div className="kfp-marco divide-y divide-[var(--border-hairline)]">
-                {g.items.map((fl) => (
-                  <FilaFacil key={fl.id} fl={fl} carpetas={carpetas}
-                    onAbrir={() => navegar(`/flujos/${fl.id}`)} onProbar={() => navegar(`/flujos/${fl.id}?probar=1`)}
-                    onActivo={(v) => cambiarActivo(fl, v)} onDuplicar={() => duplicar(fl)} onBorrar={() => borrar(fl)}
-                    onMover={(c) => mover(fl, c)} onNuevaCarpeta={() => { setNombre(''); setNuevaCarpeta({ para: fl }); }} />
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
+                {g.carpeta !== null && g.items.length === 0 && abierta && (
+                  <p className="kfp-marco kfp-hueco kfp-fs-13 px-4 py-4 text-center text-[var(--text-muted)]">
+                    {arrastrando ? 'Soltá la automatización acá' : 'Carpeta vacía. Arrastrá una automatización hasta acá (o tocá ⋯ › «Mover a…»).'}
+                  </p>
+                )}
+                {abierta && g.items.length > 0 && (
+                  <div className="kfp-marco divide-y divide-[var(--border-hairline)]">
+                    {g.items.map((fl) => (
+                      <FilaFacil key={fl.id} fl={fl} carpetas={carpetas} arrastrada={arrastrando?.id === fl.id}
+                        onEmpezarArrastre={() => empezar(fl)} onTerminarArrastre={terminar}
+                        onAbrir={() => navegar(`/flujos/${fl.id}`)} onProbar={() => navegar(`/flujos/${fl.id}?probar=1`)}
+                        onActivo={(v) => cambiarActivo(fl, v)} onDuplicar={() => duplicar(fl)} onBorrar={() => borrar(fl)}
+                        onMover={(c) => mover(fl, c)} onNuevaCarpeta={() => { setNombre(''); setNuevaCarpeta({ para: fl }); }} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+
+          {/* Mientras se arrastra: sacar de la carpeta (si no hay «Sin carpeta» a la vista) y crear una carpeta nueva. */}
+          {arrastrando && arrastrando.carpeta && sinCarpeta.items.length === 0 && (
+            <div className="kfp-destino" {...destino('__sin', (fl) => { void mover(fl, null); })}>
+              <p className="kfp-marco kfp-hueco kfp-fs-13 px-4 py-4 text-center text-[var(--text-secondary)]">↩︎ Soltá acá para sacarla de la carpeta</p>
+            </div>
+          )}
+          {arrastrando && (
+            <div className="kfp-destino" {...destino('__nueva', (fl) => { setNombre(''); setNuevaCarpeta({ para: fl }); })}>
+              <p className="kfp-marco kfp-hueco kfp-fs-13 px-4 py-4 text-center text-[var(--text-secondary)]">＋ Soltá acá para crear una carpeta nueva con «{arrastrando.nombre}»</p>
+            </div>
+          )}
+        </>
+      )}
 
       <Dialogo abierto={!!nuevaCarpeta} onCerrar={() => setNuevaCarpeta(null)} titulo="Nueva carpeta" ancho={420}
+        descripcion={nuevaCarpeta?.para ? `«${nuevaCarpeta.para.nombre}» va a quedar adentro.` : undefined}
         pie={<>
           <Boton variante="fantasma" onClick={() => setNuevaCarpeta(null)}>Cancelar</Boton>
           <Boton variante="primario" onClick={() => { void crearCarpeta(); }} disabled={!nombre.trim()}>Crear</Boton>
@@ -575,15 +663,38 @@ function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
   );
 }
 
-function FilaFacil({ fl, carpetas, onAbrir, onProbar, onActivo, onDuplicar, onBorrar, onMover, onNuevaCarpeta }: {
-  fl: any; carpetas: string[]; onAbrir: () => void; onProbar: () => void; onActivo: (v: boolean) => void;
+/** Seis puntitos: la manija para arrastrar. */
+function Manija() {
+  return (
+    <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden fill="currentColor">
+      <circle cx="2" cy="2" r="1.5" /><circle cx="8" cy="2" r="1.5" />
+      <circle cx="2" cy="8" r="1.5" /><circle cx="8" cy="8" r="1.5" />
+      <circle cx="2" cy="14" r="1.5" /><circle cx="8" cy="14" r="1.5" />
+    </svg>
+  );
+}
+
+function FilaFacil({ fl, carpetas, arrastrada, onEmpezarArrastre, onTerminarArrastre, onAbrir, onProbar, onActivo, onDuplicar, onBorrar, onMover, onNuevaCarpeta }: {
+  fl: any; carpetas: string[]; arrastrada: boolean; onEmpezarArrastre: () => void; onTerminarArrastre: () => void;
+  onAbrir: () => void; onProbar: () => void; onActivo: (v: boolean) => void;
   onDuplicar: () => void; onBorrar: () => void; onMover: (c: string | null) => void; onNuevaCarpeta: () => void;
 }) {
   const [seguro, setSeguro] = useState(false);
   const fallo = Number(fl.errores_7d) > 0;
   return (
-    <div className="ui-foco flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[color-mix(in_srgb,var(--accion)_5%,transparent)]" role="button" tabIndex={0} onClick={onAbrir}
+    <div className={`kfp-fila-auto group ui-foco flex items-center gap-3 py-3 pl-2 pr-4 transition-colors hover:bg-[color-mix(in_srgb,var(--accion)_5%,transparent)] ${arrastrada ? 'opacity-40' : ''}`}
+      role="button" tabIndex={0} onClick={onAbrir} draggable
+      title="Arrastrala a una carpeta para ordenarla"
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', String(fl.nombre ?? fl.id)); } catch { /* Firefox lo exige; si falla, igual sigue */ }
+        onEmpezarArrastre();
+      }}
+      onDragEnd={onTerminarArrastre}
       onKeyDown={(e) => { if (e.key === 'Enter') onAbrir(); }} style={{ cursor: 'pointer' }}>
+      <span className="kfp-manija flex h-10 w-4 shrink-0 cursor-grab items-center justify-center text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing" aria-hidden>
+        <Manija />
+      </span>
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[18px]"
         style={{ background: fl.activo ? 'var(--tint)' : 'var(--surface-2)' }} aria-hidden>⚡</span>
       <div className="min-w-0 flex-1">
@@ -753,8 +864,8 @@ function resumenFlujo(form: any, ctx: Ctx): string {
   while (id && primeros.length < 2) {
     const p = mapa.get(id);
     if (!p) break;
-    primeros.push((NODOS[p.tipo]?.etiqueta ?? p.tipo).toLowerCase());
-    id = p.tipo === 'pregunta' ? null : p.siguiente;
+    primeros.push(p.tipo === 'mensaje' ? (p.espera === 'respuesta' ? 'hacer una pregunta' : (p.botones ?? []).length ? 'mandar un mensaje con botones' : 'mandar un mensaje') : (NODOS[p.tipo]?.etiqueta ?? p.tipo).toLowerCase());
+    id = p.tipo === 'pregunta' || (p.tipo === 'mensaje' && (p.botones ?? []).length) ? null : p.siguiente;
   }
   return `${cuando}${primeros.length ? `, el CRM va a ${primeros.join(' y después ')}` : ''}.`;
 }
@@ -777,7 +888,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
     }
     const pl = PLANTILLAS.find((p) => p.slug === plantilla);
     return pl
-      ? { ...flujoVacio(), nombre: pl.nombre, disparo: pl.disparo, palabra_clave: pl.palabra_clave, pasos: arbolAGrafo(prepararPlantilla(pl.pasos(), ctx)) }
+      ? { ...flujoVacio(), nombre: pl.nombre, disparo: pl.disparo, palabra_clave: pl.palabra_clave, pasos: ordenar(modernizar(arbolAGrafo(prepararPlantilla(pl.pasos(), ctx)), ctx.recursos)) }
       : flujoVacio();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -824,22 +935,22 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   // Revisión en vivo: qué falta completar y qué avisos hay (sin guardar).
   useEffect(() => {
     const t = window.setTimeout(() => {
-      api<any>('/ux/automensajes/simular', { method: 'POST', json: { pasos: form.pasos } })
+      api<any>('/ux/automensajes/simular', { method: 'POST', json: { pasos: form.pasos, disparo: form.disparo } })
         .then((r) => setRevision({ problemas: r.problemas ?? [], advertencias: r.advertencias ?? [] }))
         .catch(() => {});
     }, 700);
     return () => window.clearTimeout(t);
-  }, [form.pasos]);
+  }, [form.pasos, form.disparo]);
 
   const probar = useCallback(async (resp?: Record<string, string>, texto?: string) => {
     const respuestas = resp ?? prueba.respuestas;
     const t = texto ?? prueba.texto;
     setPrueba((p) => ({ ...p, abierta: true, cargando: true, respuestas, texto: t }));
     try {
-      const r = await api<any>('/ux/automensajes/simular', { method: 'POST', json: { pasos: form.pasos, respuestas, texto: t || undefined, nombre: form.nombre } });
+      const r = await api<any>('/ux/automensajes/simular', { method: 'POST', json: { pasos: form.pasos, respuestas, texto: t || undefined, nombre: form.nombre, disparo: form.disparo } });
       setPrueba((p) => ({ ...p, resultado: r, cargando: false }));
     } catch (e: any) { aviso.error(e.message); setPrueba((p) => ({ ...p, cargando: false })); }
-  }, [form.pasos, form.nombre, prueba.respuestas, prueba.texto, aviso]);
+  }, [form.pasos, form.nombre, form.disparo, prueba.respuestas, prueba.texto, aviso]);
   useEffect(() => { if (probarAlAbrir) probar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function guardar(silencioso = false): Promise<any | null> {
@@ -992,7 +1103,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
           </Boton>
         )}
         <span className="hidden text-[11px] text-[var(--text-muted)] sm:inline" aria-live="polite">
-          {cambios ? (form.activo && revision.problemas.length ? 'Sin guardar: falta completar' : 'Guardando…') : autoguardado ? 'Guardado ✓' : ''}
+          {cambios ? (!String(form.nombre ?? '').trim() ? 'Sin guardar: falta el nombre' : form.activo && revision.problemas.length ? 'Sin guardar: falta completar' : 'Guardando…') : autoguardado ? 'Guardado ✓' : ''}
         </span>
         <Boton variante="primario" tamano="sm" onClick={() => guardar()} cargando={guardando}>
           Guardar{cambios && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-white" aria-label="hay cambios sin guardar" />}
@@ -1069,7 +1180,7 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
 // Prueba como un chat de Instagram
 // ---------------------------------------------------------------------
 
-const MANDA = new Set(['enviar_dm', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'entregar_recurso']);
+const MANDA = new Set(['mensaje', 'enviar_dm', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'entregar_recurso']);
 
 function PanelPrueba({ form, prueba, onProbar }: {
   form: any;
@@ -1108,6 +1219,25 @@ function PanelPrueba({ form, prueba, onProbar }: {
               <div className="max-w-[85%] whitespace-pre-wrap rounded-xl rounded-br-md px-3 py-2 text-[13px] text-white" style={{ background: 'var(--series-1)' }}>
                 {conVariables(String(r.cuerpo ?? r.texto ?? '')).replace(/\[nombre\]|\[Nombre\]/g, 'Sofía')}
               </div>
+              {nodo?.tipo === 'mensaje' && (nodo.botones ?? []).length > 0 && !resultados.slice(i + 1).some((x) => x.paso === 'enviar' && x.nodo === nodo.id) && (
+                <FilaChips className="justify-end">
+                  {(nodo.botones ?? []).map((o: any, j: number) => {
+                    const elegida = (prueba.respuestas[nodo.id] ?? nodo.botones?.[0]?.id) === o.id;
+                    return (
+                      <Chip key={o.id} activo={elegida} onClick={() => onProbar({ ...prueba.respuestas, [nodo.id]: o.id })}>
+                        {o.titulo || `Botón ${j + 1}`}
+                      </Chip>
+                    );
+                  })}
+                  {nodo.limite_min ? <Chip activo={prueba.respuestas[nodo.id] === 'sin'} onClick={() => onProbar({ ...prueba.respuestas, [nodo.id]: 'sin' })}>⏰ No toca nada</Chip> : null}
+                </FilaChips>
+              )}
+              {nodo?.tipo === 'mensaje' && nodo.espera === 'respuesta' && !(nodo.botones ?? []).length && nodo.limite_min && !resultados.slice(i + 1).some((x) => x.paso === 'enviar' && x.nodo === nodo.id) ? (
+                <FilaChips className="justify-end">
+                  <Chip activo={prueba.respuestas[nodo.id] !== 'sin'} onClick={() => { const r = { ...prueba.respuestas }; delete r[nodo.id]; onProbar(r); }}>✍️ Responde</Chip>
+                  <Chip activo={prueba.respuestas[nodo.id] === 'sin'} onClick={() => onProbar({ ...prueba.respuestas, [nodo.id]: 'sin' })}>⏰ No responde</Chip>
+                </FilaChips>
+              ) : null}
               {nodo?.tipo === 'pregunta' && (
                 <FilaChips className="justify-end">
                   {(nodo.opciones ?? []).map((o: any, j: number) => {

@@ -203,16 +203,42 @@ export type Paso = { id: string; tipo: string; x?: number; y?: number; siguiente
 /** Pasos que pausan la ejecución (cortan cualquier círculo). */
 const PAUSAN = new Set(['pregunta', 'esperar_respuesta', 'esperar', 'esperar_agenda']);
 
+/** ¿Este paso frena la corrida? Un `mensaje` solo si tiene botones o espera respuesta. */
+export function pausa(n: Paso | undefined): boolean {
+  if (!n) return false;
+  if (n.tipo === 'mensaje') return mensajeEspera(n);
+  return PAUSAN.has(n.tipo);
+}
+
+/** Un `mensaje` que espera algo del lead (tocar un botón o escribir). */
+function mensajeEspera(n: Paso): boolean {
+  return (Array.isArray(n.botones) && n.botones.length > 0) || n.espera === 'respuesta';
+}
+
 export const ETIQUETA_PASO: Record<string, string> = {
   enviar_dm: 'Mandar mensaje', entregar_recurso: 'Mandar mensaje', enviar_recurso: 'Mandar audio o recurso', enviar_calendario: 'Mandar calendario',
   responder_comentario: 'Responder el comentario', pregunta: 'Pregunta con botones', condicion: 'Condición', router: 'Router (repartir al azar)',
   esperar_respuesta: 'Esperar su respuesta', esperar_agenda: 'Esperar a que agende', esperar: 'Esperar un tiempo', etiquetar: 'Poner etiqueta',
   quitar_etiqueta: 'Quitar etiqueta', sumar: 'Sumar puntos', mover_etapa: 'Mover de etapa', asignar: 'Asignar al equipo',
   notificar: 'Avisar al equipo', webhook: 'Avisar a otra app', inicio: 'Disparador',
+  mensaje: 'Mensaje', acciones: 'Acciones',
 };
+
+/** Tipos de bloque de un `mensaje` y de acción de un nodo `acciones`. */
+export const TIPOS_BLOQUE = ['texto', 'imagen', 'archivo', 'audio', 'video', 'enlace', 'retraso', 'calendario'] as const;
+export const TIPOS_ACCION = ['etiquetar', 'quitar_etiqueta', 'campo', 'borrar_campo', 'sumar', 'asignar', 'notificar', 'webhook', 'mover_etapa'] as const;
+const MAX_BLOQUES = 10;
+const MAX_ACCIONES = 20;
+const ADJUNTO_BLOQUE: Record<string, string> = { imagen: 'image', archivo: 'file', audio: 'audio', video: 'video' };
 
 /** Ids a los que apunta un paso. */
 export function salidas(n: Paso): Array<string | null | undefined> {
+  if (n.tipo === 'mensaje') {
+    const botones = Array.isArray(n.botones) ? n.botones : [];
+    const sin = mensajeEspera(n) && n.limite_min ? [n.siguiente_sin_respuesta] : [];
+    if (botones.length) return [...botones.map((b: any) => b.siguiente), ...sin];
+    return [n.siguiente, ...sin, ...(Array.isArray(n.tambien) ? n.tambien : [])];
+  }
   const sin = (n.tipo === 'pregunta' || n.tipo === 'esperar_respuesta' || n.tipo === 'esperar_agenda') && n.limite_min ? [n.siguiente_sin_respuesta] : [];
   if (n.tipo === 'pregunta') return [...(n.opciones ?? []).map((o: any) => o.siguiente), ...sin];
   if (n.tipo === 'condicion') return [n.siguiente_si, n.siguiente_no];
@@ -316,6 +342,35 @@ export function ordenarGrafo(nodos: Paso[], forzar = false): Paso[] {
   return nodos.map((n) => ({ ...n, ...(forzar || typeof n.x !== 'number' || typeof n.y !== 'number' ? pos.get(n.id) : {}) }));
 }
 
+/** Limpia un bloque de un `mensaje` (conserva datos extra de la pantalla). */
+function normalizarBloque(b: any, idPorDefecto: string): any {
+  const out: any = { ...b, id: String(b.id ?? idPorDefecto), tipo: b.tipo };
+  const txt = (v: any, n: number) => String(v ?? '').slice(0, n);
+  switch (b.tipo) {
+    case 'texto':
+      out.texto = txt(b.texto, MAX_TEXTO_DM);
+      break;
+    case 'imagen': case 'archivo': case 'audio': case 'video':
+      if (b.recurso_id) out.recurso_id = String(b.recurso_id); else delete out.recurso_id;
+      if (String(b.url ?? '').trim()) out.url = txt(b.url, 2000).trim(); else delete out.url;
+      if (b.nombre) out.nombre = txt(b.nombre, 120); else delete out.nombre;
+      break;
+    case 'enlace':
+      out.url = txt(b.url, 2000).trim();
+      if (String(b.titulo ?? '').trim()) out.titulo = txt(b.titulo, 200); else delete out.titulo;
+      break;
+    case 'retraso':
+      out.segundos = Math.max(1, Math.min(10, Math.round(Number(b.segundos) || 2)));
+      break;
+    case 'calendario':
+      if (b.calendario_id) out.calendario_id = String(b.calendario_id); else delete out.calendario_id;
+      if (String(b.url ?? '').trim()) out.url = txt(b.url, 2000).trim(); else delete out.url;
+      if (b.texto) out.texto = txt(b.texto, MAX_TEXTO_DM); else delete out.texto;
+      break;
+  }
+  return out;
+}
+
 /**
  * Normaliza un flujo a grafo: ids, punteros a pasos inexistentes fuera,
  * botones al límite de Meta, un único disparador y posiciones. Acepta el
@@ -357,17 +412,65 @@ export function normalizarFlujo(pasos: any): Paso[] {
         siguiente: ok(r?.siguiente),
       }));
       delete m.siguiente;
+    } else if (m.tipo === 'mensaje') {
+      const titulo = String(m.titulo ?? '').trim().slice(0, 40);
+      if (titulo) m.titulo = titulo; else delete m.titulo;
+      m.bloques = (Array.isArray(m.bloques) ? m.bloques : [])
+        .filter((b: any) => b && typeof b === 'object' && (TIPOS_BLOQUE as readonly string[]).includes(b.tipo))
+        .slice(0, MAX_BLOQUES)
+        .map((b: any, j: number) => normalizarBloque(b, `${m.id}b${j}`));
+      const botones = (Array.isArray(m.botones) ? m.botones : []).slice(0, MAX_BOTONES).map((b: any, j: number) => {
+        const out: any = {
+          id: String(b?.id ?? `${m.id}o${j}`),
+          titulo: String(b?.titulo ?? '').slice(0, MAX_TITULO_BOTON),
+          siguiente: ok(b?.siguiente),
+        };
+        const campo = String(b?.campo ?? '').trim().slice(0, 40);
+        if (campo) { out.campo = campo; out.valor = String(b?.valor ?? '').slice(0, 500); }
+        return out;
+      });
+      if (botones.length) {
+        m.botones = botones;
+        delete m.siguiente; delete m.espera; delete m.guardar_en; delete m.tambien;
+      } else {
+        delete m.botones;
+        m.siguiente = ok(m.siguiente);
+        if (m.espera === 'respuesta') {
+          const g = String(m.guardar_en ?? '').trim().slice(0, 50);
+          if (g) m.guardar_en = g; else delete m.guardar_en;
+        } else { delete m.espera; delete m.guardar_en; }
+      }
+    } else if (m.tipo === 'acciones') {
+      const titulo = String(m.titulo ?? '').trim().slice(0, 40);
+      if (titulo) m.titulo = titulo; else delete m.titulo;
+      m.acciones = (Array.isArray(m.acciones) ? m.acciones : [])
+        .filter((a: any) => a && typeof a === 'object' && (TIPOS_ACCION as readonly string[]).includes(a.tipo))
+        .slice(0, MAX_ACCIONES)
+        .map((a: any, j: number) => {
+          const { siguiente: _s, tambien: _t, ...resto } = a;
+          return { ...resto, id: String(a.id ?? `${m.id}a${j}`) };
+        });
+      m.siguiente = ok(m.siguiente);
     } else {
       m.siguiente = ok(m.siguiente);
     }
-    // «Si no responde en X»: salida de seguimiento (pregunta y esperar respuesta).
-    if (m.tipo === 'pregunta' || m.tipo === 'esperar_respuesta' || m.tipo === 'esperar_agenda') {
+    if (m.tipo === 'esperar') {
+      const seg = Math.round(Number(m.segundos) || 0);
+      if (seg > 0) m.segundos = Math.min(3600, seg); else delete m.segundos;
+    }
+    if (m.tipo === 'inicio') {
+      const r = (Array.isArray(m.respuesta_publica) ? m.respuesta_publica : [])
+        .map((x: any) => String(x ?? '').trim().slice(0, 300)).filter(Boolean).slice(0, 10);
+      if (r.length) m.respuesta_publica = r; else delete m.respuesta_publica;
+    }
+    // «Si no responde en X»: salida de seguimiento (pregunta, esperar respuesta y mensaje que espera).
+    if (m.tipo === 'pregunta' || m.tipo === 'esperar_respuesta' || m.tipo === 'esperar_agenda' || (m.tipo === 'mensaje' && mensajeEspera(m))) {
       const lim = Math.round(Number(m.limite_min) || 0);
       if (lim > 0) { m.limite_min = Math.min(lim, (m.tipo === 'esperar_agenda' ? 30 : 7) * 1440); m.siguiente_sin_respuesta = ok(m.siguiente_sin_respuesta); }
       else { delete m.limite_min; delete m.siguiente_sin_respuesta; }
-    }
+    } else if (m.tipo === 'mensaje') { delete m.limite_min; delete m.siguiente_sin_respuesta; }
     // «Y también»: otros pasos que arrancan desde acá además del siguiente.
-    if (m.tipo === 'pregunta' || m.tipo === 'condicion') delete m.tambien;
+    if (m.tipo === 'pregunta' || m.tipo === 'condicion' || (m.tipo === 'mensaje' && m.botones?.length)) delete m.tambien;
     else {
       const t = [...new Set((Array.isArray(m.tambien) ? m.tambien : []).map(ok).filter(Boolean) as string[])]
         .filter((x) => x !== m.siguiente).slice(0, 10);
@@ -398,7 +501,7 @@ function alcanzablesDesde(mapa: Map<string, Paso>, desde?: string | null): Set<s
 /** ¿Hay un círculo que no pase por ninguna espera? Se repetiría sin parar. */
 function hayCirculoSinPausa(mapa: Map<string, Paso>, alcanzables: Set<string>): boolean {
   const color = new Map<string, number>();
-  const corre = (id: string) => { const n = mapa.get(id); return !!n && !PAUSAN.has(n.tipo); };
+  const corre = (id: string) => { const n = mapa.get(id); return !!n && !pausa(n); };
   const dfs = (id: string): boolean => {
     color.set(id, 1);
     for (const s of salidas(mapa.get(id)!)) {
@@ -421,7 +524,52 @@ function hayCirculoSinPausa(mapa: Map<string, Paso>, alcanzables: Set<string>): 
  * paso afectado (para marcarlo en rojo en la pizarra). Los pasos sueltos (sin
  * flecha que llegue) no son un problema: simplemente no se ejecutan.
  */
-export function validarFlujoDetallado(nodos: Paso[]): Array<{ nodo: string | null; texto: string }> {
+/** Operadores de condición de campo que no llevan valor. */
+const OPS_SIN_VALOR = new Set(['tiene', 'verdadero', 'falso', 'vacio']);
+
+export const PRIMER_MENSAJE = 'Primer mensaje: tiene que ser un texto con botones. Instagram solo deja seguir escribiendo cuando la persona toca un botón; después podés mandar lo que quieras.';
+
+export const ETIQUETA_ACCION: Record<string, string> = {
+  etiquetar: 'Poner etiqueta', quitar_etiqueta: 'Quitar etiqueta', campo: 'Guardar campo', borrar_campo: 'Borrar campo',
+  sumar: 'Sumar puntos', asignar: 'Asignar al equipo', notificar: 'Avisar al equipo', webhook: 'Avisar a otra app', mover_etapa: 'Mover de etapa',
+};
+
+/** Qué le falta a una acción de un nodo `acciones` (null = está completa). */
+function faltaEnAccion(a: any): string | null {
+  switch (a?.tipo) {
+    case 'etiquetar': case 'quitar_etiqueta': return String(a.etiqueta ?? '').trim() ? null : 'escribí la etiqueta.';
+    case 'campo': case 'borrar_campo': return String(a.campo ?? '').trim() ? null : 'elegí el campo.';
+    case 'webhook': return /^https?:\/\//.test(String(a.url ?? '')) ? null : 'pegá una URL válida (https://…).';
+    case 'mover_etapa': return a.etapa_slug || a.etapa_id ? null : 'elegí la etapa.';
+    default: return null;
+  }
+}
+
+/**
+ * Los primeros pasos que le MANDAN algo al lead desde el disparador (pasando
+ * por acciones, condiciones, aleatorizador y esperas de tiempo). Si antes hay
+ * un «esperar su respuesta», el lead ya escribió: ahí no cuenta.
+ */
+function primerosQueMandan(mapa: Map<string, Paso>, desde?: string | null): string[] {
+  const out: string[] = [];
+  const vistos = new Set<string>();
+  const pila: Array<string | null | undefined> = [desde];
+  while (pila.length) {
+    const id = pila.pop();
+    if (!id || vistos.has(id)) continue;
+    vistos.add(id);
+    const n = mapa.get(id);
+    if (!n) continue;
+    if (MANDAN_MENSAJE.has(n.tipo)) { out.push(id); continue; }
+    if (n.tipo === 'esperar_respuesta') continue;
+    pila.push(...salidas(n));
+  }
+  return out;
+}
+
+export function validarFlujoDetallado(
+  nodos: Paso[], opts: { disparo?: string | null } = {},
+): Array<{ nodo: string | null; texto: string }> {
   const problemas: Array<{ nodo: string | null; texto: string }> = [];
   const mapa = new Map(nodos.map((n) => [n.id, n]));
   const inicio = nodos.find((n) => n.tipo === 'inicio');
@@ -475,8 +623,51 @@ export function validarFlujoDetallado(nodos: Paso[]): Array<{ nodo: string | nul
         if (!p.campo) mal('elegí qué revisar.');
         else if (['etiqueta', 'etapa', 'texto'].includes(p.campo) && !String(p.valor ?? '').trim()) mal('completá el valor.');
         else if (p.campo === 'campo' && !String(p.campo_nombre ?? '').trim()) mal('elegí qué campo revisar.');
-        else if (p.campo === 'campo' && p.operador && p.operador !== 'tiene' && !String(p.valor ?? '').trim()) mal('completá el valor.');
+        else if (p.campo === 'campo' && p.operador && !OPS_SIN_VALOR.has(p.operador) && !String(p.valor ?? '').trim()) mal('completá el valor.');
         break;
+      case 'mensaje': {
+        const bloques: any[] = Array.isArray(p.bloques) ? p.bloques : [];
+        const botones: any[] = Array.isArray(p.botones) ? p.botones : [];
+        if (!bloques.some((b) => b.tipo !== 'retraso')) mal('agregá al menos un bloque (texto, imagen, audio…).');
+        bloques.forEach((b, j) => {
+          const n = j + 1;
+          if (b.tipo === 'texto') {
+            if (!String(b.texto ?? '').trim()) mal(`el texto del bloque ${n} está vacío.`);
+            else if (String(b.texto).length > MAX_TEXTO_DM) mal(`el bloque ${n} pasa de ${MAX_TEXTO_DM} caracteres (límite de Instagram).`);
+          } else if (ADJUNTO_BLOQUE[b.tipo]) {
+            if (!b.recurso_id && !/^https?:\/\/\S+/i.test(String(b.url ?? ''))) mal(`elegí el archivo del bloque ${n}.`);
+          } else if (b.tipo === 'enlace') {
+            if (!/^https?:\/\/\S+/i.test(String(b.url ?? ''))) mal(`pegá un enlace válido (https://…) en el bloque ${n}.`);
+          } else if (b.tipo === 'calendario') {
+            if (!b.calendario_id && !/^https?:\/\/\S+/i.test(String(b.url ?? ''))) mal(`elegí tu calendario o pegá el link en el bloque ${n}.`);
+          }
+        });
+        botones.forEach((o, j) => { if (!String(o.titulo ?? '').trim()) mal(`el botón ${j + 1} no tiene texto.`); });
+        if (botones.length && bloques.length && bloques[bloques.length - 1].tipo !== 'texto') {
+          mal('los botones van debajo de un texto: el último bloque tiene que ser un texto.');
+        }
+        break;
+      }
+      case 'acciones': {
+        const acciones: any[] = Array.isArray(p.acciones) ? p.acciones : [];
+        if (!acciones.length) mal('agregá al menos una acción.');
+        acciones.forEach((a, j) => {
+          const falta = faltaEnAccion(a);
+          if (falta) mal(`acción ${j + 1} (${ETIQUETA_ACCION[a.tipo] ?? a.tipo}): ${falta}`);
+        });
+        break;
+      }
+    }
+  }
+  // Regla del primer mensaje: Instagram solo deja seguir escribiendo cuando la persona toca un botón.
+  // (No aplica a un seguimiento puesto a mano desde el Chat: esa conversación ya está abierta.)
+  for (const id of opts.disparo === 'manual' ? [] : primerosQueMandan(mapa, inicio?.siguiente)) {
+    const p = mapa.get(id)!;
+    if (p.tipo !== 'mensaje') continue;
+    const bloques: any[] = Array.isArray(p.bloques) ? p.bloques : [];
+    const botones: any[] = Array.isArray(p.botones) ? p.botones : [];
+    if (!(bloques.length === 1 && bloques[0].tipo === 'texto' && botones.length >= 1)) {
+      problemas.push({ nodo: p.id, texto: PRIMER_MENSAJE });
     }
   }
   if (hayCirculoSinPausa(mapa, alcanzables)) {
@@ -485,11 +676,11 @@ export function validarFlujoDetallado(nodos: Paso[]): Array<{ nodo: string | nul
   return problemas;
 }
 
-export function validarFlujo(nodos: Paso[]): string[] {
-  return validarFlujoDetallado(nodos).map((p) => p.texto);
+export function validarFlujo(nodos: Paso[], opts: { disparo?: string | null } = {}): string[] {
+  return validarFlujoDetallado(nodos, opts).map((p) => p.texto);
 }
 
-const MANDAN_MENSAJE = new Set(['enviar_dm', 'entregar_recurso', 'enviar_recurso', 'enviar_calendario', 'pregunta']);
+const MANDAN_MENSAJE = new Set(['enviar_dm', 'entregar_recurso', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'mensaje']);
 
 /**
  * Avisos (no errores: no frenan el guardado ni la activación) sobre cosas que
@@ -502,8 +693,10 @@ export function advertenciasFlujo(nodos: Paso[]): Array<{ nodo: string | null; t
   const mapa = new Map(nodos.map((n) => [n.id, n]));
   const out: Array<{ nodo: string | null; texto: string }> = [];
   for (const p of nodos) {
-    const conLimite = (p.tipo === 'esperar_respuesta' || p.tipo === 'pregunta' || p.tipo === 'esperar_agenda') && Number(p.limite_min) > 0;
-    const min = conLimite ? Number(p.limite_min) : Number(p.minutos) || 0;
+    const conLimite = (p.tipo === 'esperar_respuesta' || p.tipo === 'pregunta' || p.tipo === 'esperar_agenda' || (p.tipo === 'mensaje' && mensajeEspera(p)))
+      && Number(p.limite_min) > 0;
+    const min = conLimite ? Number(p.limite_min)
+      : Number(p.segundos) > 0 ? Number(p.segundos) / 60 : Number(p.minutos) || 0;
     if ((p.tipo !== 'esperar' && !conLimite) || min < 23 * 60) continue;
     const pila: Array<string | null | undefined> = [conLimite ? p.siguiente_sin_respuesta : p.siguiente];
     const vistos = new Set<string>();
@@ -637,6 +830,12 @@ function rellenar(texto: string, lead: any, simular = false): string {
     .replace(/ +([!?.,;:])/g, '$1');
 }
 
+function fmtSeg(seg: number) {
+  if (seg < 60) return `${seg} s`;
+  if (seg % 60 === 0) return fmtMin(seg / 60);
+  return `${Math.floor(seg / 60)} min ${seg % 60} s`;
+}
+
 function fmtMin(min: number) {
   if (min >= 1440 && min % 1440 === 0) return `${min / 1440} día${min === 1440 ? '' : 's'}`;
   if (min >= 60 && min % 60 === 0) return `${min / 60} h`;
@@ -667,7 +866,12 @@ export function describirCondicion(p: Paso): string {
     case 'sigue': return '¿Te sigue en Instagram?';
     case 'agendo': return '¿Agendó la llamada?';
     case 'contador': return `¿${CONTADORES[p.contador] ?? 'Contador'} ${OPS[p.operador ?? 'mayor_igual'] ?? '≥'} ${Number(p.valor) || 0}?`;
-    case 'campo': return OPS[p.operador] ? `¿«${p.campo_nombre}» ${OPS[p.operador]} ${Number(p.valor) || 0}?` : p.operador === 'igual' ? `¿«${p.campo_nombre}» es «${p.valor}»?` : p.operador === 'contiene' ? `¿«${p.campo_nombre}» dice «${p.valor}»?` : `¿Ya tenemos «${p.campo_nombre}»?`;
+    case 'campo':
+      if (p.operador === 'verdadero') return `¿«${p.campo_nombre}» es verdadero?`;
+      if (p.operador === 'falso') return `¿«${p.campo_nombre}» es falso?`;
+      if (p.operador === 'vacio') return `¿«${p.campo_nombre}» está vacío?`;
+      if (p.operador === 'distinto') return `¿«${p.campo_nombre}» no es «${p.valor}»?`;
+      return OPS[p.operador] ? `¿«${p.campo_nombre}» ${OPS[p.operador]} ${Number(p.valor) || 0}?` : p.operador === 'igual' ? `¿«${p.campo_nombre}» es «${p.valor}»?` : p.operador === 'contiene' ? `¿«${p.campo_nombre}» dice «${p.valor}»?` : `¿Ya tenemos «${p.campo_nombre}»?`;
     case 'horario': return `¿Es horario de atención (${p.desde ?? '09:00'}–${p.hasta ?? '18:00'})?`;
     default: return '¿Se cumple la condición?';
   }
@@ -717,10 +921,14 @@ interface Corrida {
   nodoActual: string | null;
   /** Segundos de «escribiendo…» ya usados en esta corrida (tope para no colgar el servidor). */
   demora?: number;
+  /** Segundos de retrasos/pausas cortas ya esperados en línea en esta corrida. */
+  esperaSeg?: number;
 }
 
 const MAX_ENVIOS_POR_CORRIDA = 15; // tope anti-spam por ejecución
-const ENVIAN = new Set(['enviar_dm', 'entregar_recurso', 'enviar_recurso', 'enviar_calendario', 'pregunta']);
+const ENVIAN = new Set(['enviar_dm', 'entregar_recurso', 'enviar_recurso', 'enviar_calendario', 'pregunta', 'mensaje']);
+/** Tope de segundos de espera «en línea» (retrasos y pausas cortas) por corrida: no colgar el servidor. */
+const TOPE_ESPERA_SEG = 30;
 
 function anotar(c: Corrida, paso: string, texto: string, extra: Record<string, unknown> = {}) {
   c.resultados.push({ paso, texto, nodo: c.nodoActual, ...extra });
@@ -736,6 +944,10 @@ async function cargarLead(cuentaId: string, leadId?: string) {
               WHERE o.lead_id = l.id AND o.estado = 'abierta' ORDER BY o.creado_en DESC LIMIT 1) AS etapa_nombre
        FROM leads l WHERE l.cuenta_id = $1 AND l.id = $2`, [cuentaId, leadId]);
 }
+
+/** Valores que cuentan como verdadero / falso en un campo de tipo «Verdadero / Falso». */
+const VERDADERO = new Set(['true', 'si', 'verdadero', '1', 'yes']);
+const FALSO = new Set(['false', 'no', 'falso', '0']);
 
 async function evaluarCondicion(c: Corrida, p: Paso): Promise<boolean> {
   if (p.campo === 'texto') {
@@ -759,7 +971,15 @@ async function evaluarCondicion(c: Corrida, p: Paso): Promise<boolean> {
         const num = Number(String(v).replace(',', '.'));
         return Number.isFinite(num) && v.trim() !== '' && comparar(num, String(p.operador), Number(p.valor) || 0);
       }
-      if (p.operador === 'igual') return normalizar(v) === normalizar(p.valor);
+      if (p.operador === 'verdadero') return VERDADERO.has(normalizar(v));
+      if (p.operador === 'falso') return FALSO.has(normalizar(v));
+      if (p.operador === 'vacio') return v.trim() === '';
+      if (p.operador === 'distinto') return normalizar(v) !== normalizar(p.valor);
+      if (p.operador === 'igual') {
+        const a = Number(v.replace(',', '.')); const b = Number(String(p.valor ?? '').replace(',', '.'));
+        if (v.trim() !== '' && String(p.valor ?? '').trim() !== '' && Number.isFinite(a) && Number.isFinite(b)) return a === b;
+        return normalizar(v) === normalizar(p.valor);
+      }
       if (p.operador === 'contiene') return !!String(p.valor ?? '').trim() && normalizar(v).includes(normalizar(p.valor));
       return v.trim() !== '';
     }
@@ -910,6 +1130,19 @@ async function etiquetar(cuentaId: string, leadId: string, etiqueta: string, qui
   }
 }
 
+/** Guarda un campo de usuario del lead (texto; Verdadero/Falso como 'true'/'false'). No hace nada en prueba. */
+async function guardarCampo(c: Corrida, campo: string, valor: string) {
+  if (c.ctx.simular || !c.ctx.leadId) return;
+  await pool.query(
+    `UPDATE leads SET campos = COALESCE(campos, '{}'::jsonb) || jsonb_build_object($2::text, $3::text) WHERE id = $1 AND cuenta_id = $4`,
+    [c.ctx.leadId, campo.slice(0, 40), valor.slice(0, 500), c.cuentaId]);
+}
+
+/** 'true'/'false' se leen como Verdadero/Falso en el historial. */
+function mostrarValor(v: string) {
+  return v === 'true' ? 'Verdadero' : v === 'false' ? 'Falso' : v;
+}
+
 /** Ejecuta un paso de acción (los que no ramifican ni pausan). */
 async function accion(c: Corrida, p: Paso) {
   const sim = !!c.ctx.simular;
@@ -989,6 +1222,24 @@ async function accion(c: Corrida, p: Paso) {
         total = Number(r?.v ?? cant);
       }
       anotar(c, p.tipo, `➕ ${cant >= 0 ? 'Sumar' : 'Restar'} ${Math.abs(cant)} a «${campo}»${sim ? ' (prueba)' : ` (queda en ${total})`}`);
+      return;
+    }
+    case 'campo': {
+      const campo = String(p.campo ?? '').trim().slice(0, 40);
+      if (!campo) { anotar(c, p.tipo, '⚠ Falta elegir el campo: lo salteo'); return; }
+      const valor = rellenar(String(p.valor ?? ''), await cargarLead(c.cuentaId, leadId), sim).slice(0, 500);
+      await guardarCampo(c, campo, valor);
+      anotar(c, p.tipo, `🗂️ Guardar «${campo}» = «${corto(mostrarValor(valor), 40)}»${sim ? ' (prueba)' : ''}`);
+      return;
+    }
+    case 'borrar_campo': {
+      const campo = String(p.campo ?? '').trim().slice(0, 40);
+      if (!campo) { anotar(c, p.tipo, '⚠ Falta elegir el campo: lo salteo'); return; }
+      if (!sim && leadId) {
+        await pool.query(`UPDATE leads SET campos = COALESCE(campos, '{}'::jsonb) - $2::text WHERE id = $1 AND cuenta_id = $3`,
+          [leadId, campo, c.cuentaId]);
+      }
+      anotar(c, p.tipo, `🗑️ Borrar «${campo}»${sim ? ' (prueba)' : ''}`);
       return;
     }
     case 'etiquetar':
@@ -1098,6 +1349,134 @@ async function accion(c: Corrida, p: Paso) {
   }
 }
 
+/** Espera unos segundos sin cortar la corrida (con «escribiendo…»). En la prueba en vivo no espera. */
+async function esperarEnLinea(c: Corrida, seg: number) {
+  c.esperaSeg = (c.esperaSeg ?? 0) + seg;
+  if (c.ctx.sinInstagram || c.ctx.simular) return;
+  if (c.ctx.destinatarioIgId) await escribiendo(c.cuentaId, c.ctx.destinatarioIgId).catch(() => false);
+  await new Promise((r) => setTimeout(r, seg * 1000));
+}
+
+/** Al tocar un botón: si guarda un campo, lo guarda. */
+async function aplicarBoton(c: Corrida, b: any) {
+  const campo = String(b?.campo ?? '').trim();
+  if (!campo) return;
+  const valor = String(b?.valor ?? '');
+  await guardarCampo(c, campo, valor);
+  anotar(c, 'campo', `🗂️ Guardar «${campo}» = «${corto(mostrarValor(valor), 40)}»${c.ctx.simular ? ' (prueba)' : ''}`);
+}
+
+/**
+ * Manda un nodo `mensaje`: cada bloque en orden (textos, archivos, enlaces,
+ * retrasos, calendario). Los botones salen con el ÚLTIMO texto. Devuelve a
+ * dónde sigue, o 'pausa' (espera un botón o su respuesta) / 'fin'.
+ */
+async function correrMensaje(c: Corrida, p: Paso): Promise<{ siguiente: string | null } | 'fin' | 'pausa'> {
+  const sim = !!c.ctx.simular;
+  const bloques: any[] = Array.isArray(p.bloques) ? p.bloques : [];
+  const botones: any[] = (Array.isArray(p.botones) ? p.botones : []).slice(0, MAX_BOTONES);
+  const lead = await cargarLead(c.cuentaId, c.ctx.leadId);
+  let ultimoTexto = -1;
+  bloques.forEach((b, i) => { if (b.tipo === 'texto') ultimoTexto = i; });
+  let salieronBotones = false;
+  for (let i = 0; i < bloques.length; i++) {
+    const b = bloques[i];
+    if (b.tipo !== 'retraso' && c.envios >= MAX_ENVIOS_POR_CORRIDA) {
+      anotar(c, 'limite', `⚠ Ya se mandaron ${MAX_ENVIOS_POR_CORRIDA} mensajes seguidos: corté para no hacer spam.`);
+      return 'fin';
+    }
+    if (b.tipo === 'texto') {
+      const conBotones = i === ultimoTexto && botones.length > 0;
+      let texto = rellenar(await rellenarContadores(String(b.texto ?? ''), c), lead, sim).slice(0, MAX_TEXTO_DM);
+      if (!texto.trim()) {
+        if (!conBotones) { anotar(c, 'mensaje', '⚠ Texto vacío: lo salteo'); continue; }
+        texto = '👇';
+      }
+      if (conBotones) {
+        salieronBotones = await enviar(c, {
+          text: texto,
+          quick_replies: botones.map((o: any) => ({
+            content_type: 'text',
+            title: String(o.titulo).slice(0, MAX_TITULO_BOTON),
+            payload: `fx:${c.ejecucionId ?? 0}:${p.id}:${o.id}`,
+          })),
+        }, `💬 «${corto(texto)}» con ${botones.length} ${botones.length === 1 ? 'botón' : 'botones'}`,
+        `${texto}\n${botones.map((o: any) => `[${o.titulo}]`).join(' ')}`);
+      } else {
+        await enviar(c, { text: texto }, `💬 «${corto(texto)}»`, texto);
+      }
+    } else if (ADJUNTO_BLOQUE[b.tipo]) {
+      if (b.recurso_id) {
+        const rec = await recursoPorId(c.cuentaId, b.recurso_id);
+        if (!rec) { anotar(c, 'mensaje', '⚠ El archivo elegido ya no existe (¿lo borraron?): lo salteo'); continue; }
+        const { mensaje, descripcion, cuerpo } = mensajeDeRecurso(rec);
+        const salio = await enviar(c, mensaje, descripcion, cuerpo, rec.id);
+        if (salio && !sim && c.ctx.leadId && esLinkDeAgenda(rec)) await marcarAgendaEnviada(c.cuentaId, c.ctx.leadId);
+      } else if (/^https?:\/\//i.test(String(b.url ?? ''))) {
+        const icono = ({ imagen: '🖼️', archivo: '📄', audio: '🎙️', video: '🎬' } as Record<string, string>)[b.tipo];
+        const nombre = String(b.nombre ?? '').trim() || String(b.url);
+        await enviar(c, { attachment: { type: ADJUNTO_BLOQUE[b.tipo], payload: { url: String(b.url) } } },
+          `${icono} ${b.tipo === 'audio' ? 'Audio' : b.tipo === 'imagen' ? 'Imagen' : b.tipo === 'video' ? 'Video' : 'Archivo'} «${corto(nombre, 40)}»`,
+          `${icono} ${nombre}`);
+      } else {
+        anotar(c, 'mensaje', '⚠ Falta elegir el archivo: lo salteo');
+      }
+    } else if (b.tipo === 'enlace') {
+      const url = String(b.url ?? '').trim();
+      if (!/^https?:\/\//i.test(url)) { anotar(c, 'mensaje', '⚠ Enlace sin URL válida: lo salteo'); continue; }
+      const titulo = rellenar(String(b.titulo ?? ''), lead, sim).trim();
+      const texto = (titulo ? `${titulo}\n${url}` : url).slice(0, MAX_TEXTO_DM);
+      await enviar(c, { text: texto }, `🔗 «${corto(texto)}»`, texto);
+    } else if (b.tipo === 'retraso') {
+      const seg = Math.max(1, Math.min(10, Math.round(Number(b.segundos) || 2)));
+      if (sim) { anotar(c, 'esperar', `⏳ Esperar ${seg} s (prueba: sigo de inmediato)`); continue; }
+      const usar = Math.min(seg, TOPE_ESPERA_SEG - (c.esperaSeg ?? 0));
+      if (usar > 0) await esperarEnLinea(c, usar);
+    } else if (b.tipo === 'calendario') {
+      await accion(c, { id: p.id, tipo: 'enviar_calendario', calendario_id: b.calendario_id, url: b.url, texto: b.texto });
+    }
+  }
+  const lim = Number(p.limite_min) || 0;
+  if (botones.length) {
+    if (ultimoTexto === -1) {
+      anotar(c, 'mensaje', '⚠ Los botones necesitan un texto encima: no se mandaron. El flujo termina aquí.');
+      return 'fin';
+    }
+    if (!salieronBotones) {
+      anotar(c, 'pausa', '⚠ El mensaje con botones no llegó al lead, así que el flujo se detiene aquí (no espera un botón que nunca vio).');
+      return 'fin';
+    }
+    if (sim) {
+      const r = c.ctx.respuestas?.[p.id];
+      if (r === 'sin' && lim > 0) {
+        anotar(c, 'esperar', `⏰ (prueba) no tocó ningún botón en ${fmtMin(lim)}`);
+        return { siguiente: p.siguiente_sin_respuesta ?? null };
+      }
+      const elegido = botones.find((o: any) => o.id === r) ?? botones[0];
+      anotar(c, 'respuesta', `👉 (prueba) el lead toca «${elegido.titulo}»`);
+      await aplicarBoton(c, elegido);
+      return { siguiente: elegido.siguiente ?? null };
+    }
+    await pausar(c, p.id, 'respuesta', lim > 0 ? new Date(Date.now() + lim * 60_000) : null,
+      lim > 0 ? `⏸ Esperando a que toque un botón (si no, en ${fmtMin(lim)} sigue por «No respondió»)` : '⏸ Esperando a que el lead toque un botón');
+    return 'pausa';
+  }
+  if (p.espera === 'respuesta') {
+    if (sim) {
+      if (c.ctx.respuestas?.[p.id] === 'sin' && lim > 0) {
+        anotar(c, 'esperar', `⏰ (prueba) no respondió en ${fmtMin(lim)}`);
+        return { siguiente: p.siguiente_sin_respuesta ?? null };
+      }
+      await guardarRespuesta(c, p, p.guardar_en === 'email' ? 'ejemplo@correo.com' : 'respuesta de ejemplo');
+      return { siguiente: p.siguiente ?? null };
+    }
+    await pausar(c, p.id, 'respuesta', lim > 0 ? new Date(Date.now() + lim * 60_000) : null,
+      lim > 0 ? `⏸ Esperando su respuesta (si no responde en ${fmtMin(lim)}, sigue por «No respondió»)` : '⏸ Esperando la respuesta del lead');
+    return 'pausa';
+  }
+  return { siguiente: p.siguiente ?? null };
+}
+
 async function pausar(
   c: Corrida, nodoId: string, tipo: 'respuesta' | 'tiempo' | 'agenda', reanudarEn: Date | null, texto: string,
 ) {
@@ -1164,7 +1543,29 @@ async function correr(c: Corrida, desde: string | null | undefined): Promise<'fi
       return 'fin';
     }
     try {
-      if (p.tipo === 'inicio') { id = p.siguiente ?? null; continue; }
+      if (p.tipo === 'inicio') {
+        // Respuesta pública al comentario, configurada en el disparador.
+        const versiones = Array.isArray(p.respuesta_publica) ? p.respuesta_publica.filter((x: any) => String(x ?? '').trim()) : [];
+        if (versiones.length && (c.ctx.commentId || c.ctx.simular)) {
+          await accion(c, { id: p.id, tipo: 'responder_comentario', texto: versiones[0], variantes: versiones.slice(1) });
+        }
+        id = p.siguiente ?? null;
+        continue;
+      }
+      if (p.tipo === 'mensaje') {
+        const r = await correrMensaje(c, p);
+        if (r === 'fin' || r === 'pausa') return r;
+        id = r.siguiente;
+        continue;
+      }
+      if (p.tipo === 'acciones') {
+        for (const a of (Array.isArray(p.acciones) ? p.acciones : [])) {
+          try { await accion(c, { ...a, id: p.id }); }
+          catch (err: any) { c.fallos++; anotar(c, a.tipo, `⚠ Error: ${String(err?.message ?? err)}`, { ok: false }); }
+        }
+        id = p.siguiente ?? null;
+        continue;
+      }
       if (p.tipo === 'router') {
         const forzada = c.ctx.respuestas?.[p.id];
         const rama = (forzada && (p.ramas ?? []).find((r: any) => r.id === forzada && r.siguiente)) || elegirRama(p);
@@ -1191,7 +1592,7 @@ async function correr(c: Corrida, desde: string | null | undefined): Promise<'fi
             title: String(o.titulo).slice(0, MAX_TITULO_BOTON),
             payload: `fx:${c.ejecucionId ?? 0}:${p.id}:${o.id}`,
           })),
-        }, `❓ «${corto(texto)}» con ${opciones.length} botón${opciones.length === 1 ? '' : 'es'}`,
+        }, `❓ «${corto(texto)}» con ${opciones.length} ${opciones.length === 1 ? 'botón' : 'botones'}`,
         `${texto}\n${opciones.map((o: any) => `[${o.titulo}]`).join(' ')}`);
         if (!opciones.length) return 'fin';
         if (!salio) {
@@ -1235,6 +1636,23 @@ async function correr(c: Corrida, desde: string | null | undefined): Promise<'fi
         }
         await pausar(c, p.id, 'agenda', lim > 0 ? new Date(Date.now() + lim * 60_000) : null,
           lim > 0 ? `📅 Esperando a que agende (si no agenda en ${fmtMin(lim)}, sigue por «No agendó»)` : '📅 Esperando a que agende');
+        return 'pausa';
+      }
+      if (p.tipo === 'esperar' && Number(p.segundos) > 0) {
+        // «Pausa inteligente» en segundos: corta → espera acá mismo; larga → pausa y sigue sola.
+        const seg = Math.round(Number(p.segundos));
+        if (c.ctx.simular) {
+          anotar(c, 'esperar', `⏳ Esperar ${fmtSeg(seg)} (prueba: sigo de inmediato)`);
+          id = p.siguiente ?? null;
+          continue;
+        }
+        if (seg <= 15 && (c.esperaSeg ?? 0) + seg <= TOPE_ESPERA_SEG) {
+          await esperarEnLinea(c, seg);
+          anotar(c, 'esperar', `⏳ Esperó ${fmtSeg(seg)}${c.ctx.sinInstagram ? ' (simulado: sigo de inmediato)' : ''}`);
+          id = p.siguiente ?? null;
+          continue;
+        }
+        await pausar(c, p.id, 'tiempo', new Date(Date.now() + seg * 1000), `⏳ Esperando ${fmtSeg(seg)}`);
         return 'pausa';
       }
       if (p.tipo === 'esperar') {
@@ -1359,18 +1777,22 @@ async function reanudar(fila: any, entrada: Entrada) {
     return cerrar(c, 'fin');
   }
   let siguiente: string | null = null;
-  if (entrada.tipo === 'opcion' && nodo.tipo === 'pregunta') {
-    const op = (nodo.opciones ?? []).find((o: any) => o.id === entrada.opcionId);
+  const esMensajeConBotones = nodo.tipo === 'mensaje' && Array.isArray(nodo.botones) && nodo.botones.length > 0;
+  const esMensajeQueEspera = nodo.tipo === 'mensaje' && nodo.espera === 'respuesta' && !esMensajeConBotones;
+  if (entrada.tipo === 'opcion' && (nodo.tipo === 'pregunta' || esMensajeConBotones)) {
+    const lista = nodo.tipo === 'pregunta' ? (nodo.opciones ?? []) : nodo.botones;
+    const op = lista.find((o: any) => o.id === entrada.opcionId);
     if (!op) {
       anotar(c, 'respuesta', '⚠ Ese botón ya no existe en el flujo: terminó aquí.');
       return cerrar(c, 'fin');
     }
     anotar(c, 'respuesta', `👉 El lead tocó «${op.titulo}»`);
+    await aplicarBoton(c, op);
     siguiente = op.siguiente ?? null;
-  } else if (entrada.tipo === 'respuesta' && nodo.tipo === 'esperar_respuesta') {
+  } else if (entrada.tipo === 'respuesta' && (nodo.tipo === 'esperar_respuesta' || esMensajeQueEspera)) {
     await guardarRespuesta(c, nodo, entrada.texto);
     siguiente = nodo.siguiente ?? null;
-  } else if (entrada.tipo === 'tiempo' && (nodo.tipo === 'esperar_respuesta' || nodo.tipo === 'pregunta')) {
+  } else if (entrada.tipo === 'tiempo' && (nodo.tipo === 'esperar_respuesta' || nodo.tipo === 'pregunta' || esMensajeConBotones || esMensajeQueEspera)) {
     anotar(c, 'esperar', `⏰ No respondió en ${fmtMin(Number(nodo.limite_min) || 0)}: sigo con el seguimiento`);
     siguiente = nodo.siguiente_sin_respuesta ?? null;
   } else if (entrada.tipo === 'agenda' && nodo.tipo === 'esperar_agenda') {
@@ -1415,16 +1837,17 @@ export async function reanudarPorMensaje(
   if (!fila) return false;
   const flujo = await queryOne(`SELECT pasos FROM flujos WHERE id = $1`, [fila.flujo_id]);
   const nodo = normalizarFlujo(flujo?.pasos ?? []).find((n) => n.id === fila.nodo_id) ?? null;
-  if (nodo?.tipo === 'pregunta') {
+  const botonesMensaje = nodo?.tipo === 'mensaje' && Array.isArray(nodo.botones) && nodo.botones.length ? nodo.botones : null;
+  if (nodo?.tipo === 'pregunta' || botonesMensaje) {
     // Escribió en vez de tocar: si coincide con un botón, cuenta como tocarlo.
-    const op = opcionPorTexto(nodo.opciones ?? [], entrada.texto);
+    const op = opcionPorTexto(botonesMensaje ?? nodo!.opciones ?? [], entrada.texto);
     if (!op) return false; // no coincide: lo atiende el setter; el flujo sigue esperando
     const f = await reclamar(cuentaId, fila.id, fila.nodo_id);
     if (!f) return false;
     await reanudar(f, { tipo: 'opcion', opcionId: op.id });
     return true;
   }
-  if (nodo?.tipo === 'esperar_respuesta') {
+  if (nodo?.tipo === 'esperar_respuesta' || (nodo?.tipo === 'mensaje' && nodo.espera === 'respuesta')) {
     const f = await reclamar(cuentaId, fila.id, fila.nodo_id);
     if (!f) return false;
     await reanudar(f, { tipo: 'respuesta', texto: entrada.texto ?? '' });
@@ -1507,7 +1930,8 @@ export async function ponerEnFlujo(cuentaId: string, leadId: string, flujoId: st
   if (!flujo) throw new ErrorAutomatizacion('Esa automatización ya no existe.');
   const nodos = normalizarFlujo(flujo.pasos ?? []);
   if (!nodos.some((n) => n.tipo !== 'inicio')) throw new ErrorAutomatizacion(`«${flujo.nombre}» todavía no tiene pasos: armalo en la pizarra.`);
-  const problemas = validarFlujo(nodos);
+  // Lo pone alguien del equipo desde el Chat: la conversación ya está abierta (no aplica la regla del primer mensaje).
+  const problemas = validarFlujo(nodos, { disparo: 'manual' });
   if (problemas.length) throw new ErrorAutomatizacion(`«${flujo.nombre}» tiene pasos sin completar: ${problemas[0]}`);
 
   const cortadas = await query<{ nombre: string }>(
