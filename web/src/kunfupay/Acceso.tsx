@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, guardarSesion } from '../api';
 import { aplicarTema } from '../ui';
-import { avisarListo, avisarMostrado, enIframe, escucharPanel, temaDeUrl, tokenDeUrl, ultimoTokenPanel } from './sdk';
+import { avisarAltura, avisarListo, avisarMostrado, enIframe, escucharPanel, temaDeUrl, tokenDeUrl, ultimoTokenPanel } from './sdk';
 
 /**
  * Entrada dentro de Kunfupay: sin email ni contraseña. Usa la sesión del

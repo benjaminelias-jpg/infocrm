@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import Icono from '../componentes/Iconos';
 import { REPLICA_KUNFUPAY } from '../modo';
 import PanelReplica from './PanelReplica';
+import { avisarAltura } from './sdk';
 
 type Destino = { a: string; etiqueta: string; icono: string };
 
@@ -70,6 +71,9 @@ export default function MarcoKunfupay({ destinos, ruta, noLeidos, onBuscar, chil
       <main className="min-w-0 flex-1">{children}</main>
     </div>
   );
+
+  // Fuera de la réplica (en el Kunfupay real) le avisamos al panel cuánto mide el contenido.
+  useEffect(() => (REPLICA_KUNFUPAY ? undefined : avisarAltura()), []);
 
   return REPLICA_KUNFUPAY ? <PanelReplica>{app}</PanelReplica> : <div className="kfp-raiz flex min-h-screen flex-col">{app}</div>;
 }

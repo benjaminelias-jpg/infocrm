@@ -2,7 +2,7 @@
 // Tool-AutoDM/src/lib/kunfupay-embed-sdk.ts):
 //
 //   El panel abre el iframe con  …?kunfupay_theme=light|dark&embed_token=…
-//   iframe → panel:  kunfupay:ready · kunfupay:ready-done · kunfupay:navigate {path}
+//   iframe → panel:  kunfupay:ready · kunfupay:ready-done · kunfupay:resize {height} · kunfupay:navigate {path}
 //   panel → iframe:  kunfupay:token {token, expiresAt} · kunfupay:theme {theme|mode}
 //                    kunfupay:locale {locale}
 //
@@ -72,4 +72,16 @@ export const avisarMostrado = () => alPanel('kunfupay:ready-done');
 export function irEnPanel(ruta: string) {
   if (!ruta.startsWith('/') || ruta.startsWith('//') || /^[a-z]+:/i.test(ruta)) return;
   alPanel('kunfupay:navigate', { path: ruta });
+}
+
+/** Le dice al panel cuánto mide el contenido (como Auto DM: ResizeObserver sobre <html>, sin scrollHeight). */
+export function avisarAltura(): () => void {
+  if (!enIframe() || typeof ResizeObserver === 'undefined') return () => {};
+  let ultima = 0;
+  const ro = new ResizeObserver(() => {
+    const h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (h > 0 && Math.abs(h - ultima) >= 2) { ultima = h; alPanel('kunfupay:resize', { height: h }); }
+  });
+  ro.observe(document.documentElement);
+  return () => ro.disconnect();
 }
