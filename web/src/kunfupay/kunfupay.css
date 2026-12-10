@@ -93,3 +93,92 @@ html.kfp .kfp-crm main h1 { font-size: 22px; }
 /* Diálogos y menús flotantes también */
 html.kfp [role="dialog"] .text-\[12px\], html.kfp [role="menu"] .text-\[12px\] { font-size: 13px; }
 html.kfp [role="dialog"] .text-\[13px\], html.kfp [role="menu"] .text-\[13px\] { font-size: 14px; }
+
+/* =====================================================================
+   Espacio y marcos (dentro de Kunfupay)
+   - El contenido usa todo el ancho del embed (hasta --kfp-ancho), con el
+     mismo margen de 24 px que Auto DM.
+   - Cada área de trabajo va dentro de un marco (tarjeta blanca, borde
+     suave, radio 20 px, sombra de Morfeo): se ve dónde empieza y termina.
+   ===================================================================== */
+html.kfp {
+  --kfp-ancho: 1400px;
+  --kfp-borde-campo: #d9d4ff;
+  --kfp-sombra: 0 6px 16px -6px rgba(115, 75, 252, 0.18), 0 2px 6px -2px rgba(13, 16, 24, 0.06);
+  --burbuja-mia: linear-gradient(135deg, #734bfc, #5c21e0);
+  --burbuja-lead: #f4f4f5;
+}
+@media (prefers-color-scheme: dark) {
+  html.kfp:where(:not([data-theme='light'])) {
+    --kfp-borde-campo: rgba(188, 178, 255, 0.24);
+    --kfp-sombra: 0 6px 16px -6px rgba(0, 0, 0, 0.5);
+    --burbuja-lead: #232327;
+  }
+}
+html.kfp[data-theme='dark'] {
+  --kfp-borde-campo: rgba(188, 178, 255, 0.24);
+  --kfp-sombra: 0 6px 16px -6px rgba(0, 0, 0, 0.5);
+  --burbuja-lead: #232327;
+}
+
+/* Las pantallas de lectura usan el margen de Auto DM (24 px) en vez de 32. */
+@media (min-width: 1024px) {
+  html.kfp .kfp-crm main .lg\:px-8 { padding-left: var(--kfp-gutter); padding-right: var(--kfp-gutter); }
+}
+
+/* Tamaños exactos (no los agranda el «modo fácil» de arriba). */
+html.kfp .kfp-fs-11 { font-size: 11px; }
+html.kfp .kfp-fs-12 { font-size: 12px; }
+html.kfp .kfp-fs-13 { font-size: 13px; }
+html.kfp .kfp-fs-14 { font-size: 14px; }
+html.kfp .kfp-fs-16 { font-size: 16px; }
+
+/* El marco común */
+html.kfp .kfp-marco {
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  box-shadow: var(--kfp-sombra);
+  overflow: hidden;
+}
+/* Pantallas de alto completo (Bandeja, pizarra): el marco deja un respiro alrededor. */
+html.kfp .kfp-con-marco { padding: 16px var(--kfp-gutter) var(--kfp-gutter); }
+@media (max-width: 1023px) { html.kfp .kfp-con-marco { padding: 8px var(--kfp-gutter) var(--kfp-gutter); } }
+
+/* ----- Bandeja, como la de Auto DM ----- */
+html.kfp .kfp-bandeja { --page-plane: var(--surface-1); }
+html.kfp .kfp-bandeja-lista { background: var(--surface-2); }
+html.kfp .kfp-lista-cabeza .ui-control,
+html.kfp .kfp-select {
+  height: 36px; border-radius: 10px; border: 1px solid var(--kfp-borde-campo);
+  background-color: var(--surface-1); font-size: 14px; color: var(--text-primary);
+}
+html.kfp .kfp-select {
+  appearance: none; -webkit-appearance: none; width: 100%; padding: 0 34px 0 12px; cursor: pointer;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center;
+}
+html.kfp .kfp-lista-cabeza .ui-control:focus,
+html.kfp .kfp-select:focus { outline: none; border-color: var(--accion); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accion) 22%, transparent); }
+
+html.kfp .kfp-fila { border-radius: 14px; transition: background-color 0.15s; }
+html.kfp .kfp-fila:hover { background: color-mix(in srgb, var(--accion) 7%, transparent); }
+html.kfp .kfp-fila[aria-current='true'] { background: var(--tint); }
+html.kfp .kfp-fila[aria-current='true'] .kfp-fila-nombre { color: var(--tint-texto); }
+html.kfp .kfp-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 132px; height: 18px; padding: 0 6px;
+  border-radius: 6px; font-size: 11px; line-height: 1; white-space: nowrap;
+  background: var(--surface-1); border: 1px solid var(--border-hairline); color: var(--text-secondary);
+}
+
+/* Conversación: burbujas como Auto DM (radio 18, la mía con el degradado de la marca). */
+html.kfp .kfp-burbuja { border-radius: 18px; }
+html.kfp .kfp-burbuja.rounded-br-md { border-bottom-right-radius: 6px; }
+html.kfp .kfp-burbuja.rounded-bl-md { border-bottom-left-radius: 6px; }
+
+/* ----- Pizarra: el lienzo hundido y con borde, dentro del marco ----- */
+html.kfp .kfp-lienzo { border-top: 1px solid var(--border-hairline); }
+html.kfp .kfp-lienzo .react-flow { --xy-background-color: var(--surface-2); }
+/* Burbujas: 14 px en escritorio (el «modo fácil» las llevaba a 16). */
+html.kfp .kfp-crm main .kfp-burbuja { font-size: 14px; }
+@media (max-width: 767px) { html.kfp .kfp-crm main .kfp-burbuja { font-size: 15px; } }

@@ -235,6 +235,8 @@ export default function Leads() {
             ))}
           </Menu>
           <Boton variante="secundario" tamano="sm" onClick={() => setVerFiltros(true)}>{'Filtros'}{avanzadosActivos ? ` · ${avanzadosActivos}` : ''}</Boton>
+          {/* Dentro de Kunfupay las páginas van en esta misma fila: una fila menos antes de la tabla. */}
+          {EN_KUNFUPAY && !movil && datos && total > POR_PAGINA && <div className="ml-auto"><Paginador pagina={pagina} total={total} onIr={irAPagina} enFila /></div>}
         </div>
         {activos.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -308,8 +310,8 @@ export default function Leads() {
         </div>
       ) : (
         // ---------------- Escritorio: tabla ----------------
-        <div className="mt-4">
-          {total > POR_PAGINA && <Paginador pagina={pagina} total={total} onIr={irAPagina} />}
+        <div className={EN_KUNFUPAY ? 'mt-3' : 'mt-4'}>
+          {total > POR_PAGINA && !EN_KUNFUPAY && <Paginador pagina={pagina} total={total} onIr={irAPagina} />}
           <div className={`tarjeta overflow-hidden transition-opacity ${cargando ? 'opacity-60' : ''}`} aria-busy={cargando}>
             <table className="w-full table-fixed text-[13px]">
               <thead>
@@ -367,7 +369,7 @@ export default function Leads() {
                       <td className="hidden px-3 py-2 xl:table-cell">
                         {l.contenido_titulo ? (
                           <span className="flex min-w-0 items-center gap-2">
-                            <Portada url={l.contenido_thumbnail} tipo={l.contenido_tipo} tam="xs" />
+                            <Portada url={l.contenido_thumbnail} titulo={l.contenido_titulo} tipo={l.contenido_tipo} tam="xs" />
                             <span className="min-w-0">
                               <span className="block truncate text-[12px]">{l.contenido_titulo}</span>
                               {l.palabra_clave && <span className="block truncate text-[11px] text-[var(--text-muted)]">comentó «{l.palabra_clave}»</span>}
@@ -446,12 +448,12 @@ export default function Leads() {
   );
 }
 
-function Paginador({ pagina, total, onIr, abajo }: { pagina: number; total: number; onIr: (n: number) => void; abajo?: boolean }) {
+function Paginador({ pagina, total, onIr, abajo, enFila }: { pagina: number; total: number; onIr: (n: number) => void; abajo?: boolean; enFila?: boolean }) {
   const desde = pagina * POR_PAGINA + 1;
   const hasta = Math.min((pagina + 1) * POR_PAGINA, total);
   const ultima = Math.ceil(total / POR_PAGINA) - 1;
   return (
-    <div className={`flex items-center justify-end gap-1 text-[12px] text-[var(--text-muted)] ${abajo ? 'mt-2' : 'mb-2'}`}>
+    <div className={`flex items-center justify-end gap-1 text-[12px] text-[var(--text-muted)] ${enFila ? '' : abajo ? 'mt-2' : 'mb-2'}`}>
       <span className="cifras mr-1">{fmtNum(desde)}–{fmtNum(hasta)} de {fmtNum(total)}</span>
       <BotonIcono etiqueta="Página anterior" variante="secundario" disabled={pagina === 0} onClick={() => onIr(pagina - 1)}>
         <Icono nombre="volver" tam={16} />

@@ -3,7 +3,8 @@ import { Avatar, BotonIcono, FilaDeslizable, nombreVisible, type AccionFila } fr
 import { IconoChat } from './iconos';
 import { cuandoCorto, ventanaRestante, vistaPrevia } from './util';
 import type { Conversacion } from './tipos';
-import { estiloEtiqueta, iconoEtiqueta, ETIQUETA_AGENDA, ETIQUETA_REUNION } from '../../etiquetas';
+import { colorEtiqueta, estiloEtiqueta, iconoEtiqueta, ETIQUETA_AGENDA, ETIQUETA_REUNION } from '../../etiquetas';
+import { EN_KUNFUPAY } from '../../modo';
 
 // Una conversación en la bandeja, como en WhatsApp: avatar, nombre y @usuario,
 // la hora a la derecha y, abajo, el último mensaje (o el borrador) con el
@@ -76,7 +77,64 @@ export const FilaConversacion = memo(function FilaConversacion({
     );
   }
 
-  const fila = (
+  // Chip suave con el color de la etapa o de la etiqueta (sobre el gris de la lista se lee bien).
+  const tinte = (color: string): React.CSSProperties => ({
+    background: `color-mix(in srgb, ${color} 13%, var(--surface-1))`,
+    borderColor: `color-mix(in srgb, ${color} 30%, transparent)`,
+    color: `color-mix(in srgb, ${color} 78%, var(--text-primary))`,
+  });
+
+  // Dentro de Kunfupay: como la fila de Auto DM (foto 40 px, nombre 14, vista previa 12,
+  // punto de no leído) más una línea fina con la etapa y las etiquetas.
+  const filaKfp = (
+    <button type="button" data-abrir onClick={() => onAbrir(c.id)} aria-current={activa ? 'true' : undefined}
+      className="kfp-fila ui-foco relative flex w-full items-start gap-3 px-3 py-2.5 text-left"
+      style={brillo && !activa ? { background: 'var(--tint)' } : undefined}>
+      <Avatar id={c.id} nombre={c.nombre} usuario={c.ig_username} foto={c.avatar_url} tam={40} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className={`kfp-fila-nombre kfp-fs-14 min-w-0 flex-1 truncate text-[var(--text-primary)] ${pendiente || sinLeer ? 'font-bold' : 'font-semibold'}`}
+            title={usuario ?? undefined}>{nombre}</span>
+          <span className="kfp-fs-11 shrink-0 tabular-nums"
+            style={{ color: pendiente || sinLeer ? 'var(--accion)' : 'var(--text-muted)', fontWeight: pendiente || sinLeer ? 600 : 400 }}>{cuando}</span>
+        </span>
+        <span className="mt-0.5 flex items-center gap-1.5">
+          {sinLeer > 0 && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: 'var(--accion)' }} role="img" aria-label={`${sinLeer} sin leer`} />}
+          <span className={`kfp-fs-12 min-w-0 flex-1 truncate ${sinLeer ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>{segunda}</span>
+          {urgente && (
+            <span className="kfp-fs-11 inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 font-semibold leading-[18px]"
+              style={ventana!.tono === 'rojo'
+                ? { background: 'color-mix(in srgb, var(--status-critical) 14%, transparent)', color: 'var(--status-critical)' }
+                : { background: 'color-mix(in srgb, var(--status-warning) 22%, transparent)', color: 'color-mix(in srgb, var(--status-warning) 55%, var(--text-primary))' }}
+              title="La ventana de 24 h de Instagram se está por cerrar">⏳ {ventana!.corto}</span>
+          )}
+          {c.flujo_esperando && !urgente && (
+            <span className="shrink-0" style={{ color: 'var(--text-secondary)' }} title="Una automatización espera su respuesta" aria-label="En automatización" role="img">
+              <IconoChat nombre="pausa" tam={12} />
+            </span>
+          )}
+        </span>
+        {(c.etapa || etiquetas.length > 0) && (
+          <span className="mt-1.5 flex min-w-0 items-center gap-1 overflow-hidden">
+            {c.etapa && (
+              <span className="kfp-chip shrink-0 font-semibold" title={`Etapa: ${c.etapa}`} style={tinte(c.etapa_color || '#71717a')}>
+                <span className="truncate">{c.etapa}</span>
+              </span>
+            )}
+            {etiquetas.slice(0, 2).map((e) => (
+              <span key={e} className="kfp-chip min-w-0" title={`Etiqueta: ${e}`} style={tinte(colorEtiqueta(e))}>
+                {iconoEtiqueta(e) && <span aria-hidden>{iconoEtiqueta(e)}</span>}
+                <span className="truncate">{e}</span>
+              </span>
+            ))}
+            {etiquetas.length > 2 && <span className="kfp-fs-11 shrink-0 text-[var(--text-muted)]" title={etiquetas.slice(2).join(', ')}>+{etiquetas.length - 2}</span>}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+
+  const fila = EN_KUNFUPAY ? filaKfp : (
         <button type="button" data-abrir onClick={() => onAbrir(c.id)} aria-current={activa ? 'true' : undefined}
           className="ui-foco relative flex w-full items-center gap-3 py-2.5 pl-3 pr-3 text-left transition-colors duration-700 hover:brightness-[0.98]"
           style={{ background: fondo }}>
@@ -139,9 +197,10 @@ export const FilaConversacion = memo(function FilaConversacion({
         </button>
   );
 
+  const borde = EN_KUNFUPAY ? 'py-px' : 'border-b border-[var(--border-hairline)]';
   if (escritorio) {
     return (
-      <li className="group relative border-b border-[var(--border-hairline)]" data-fila={c.id}>
+      <li className={`group relative ${borde}`} data-fila={c.id}>
         {fila}
         <div className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5 rounded-lg p-0.5 opacity-0 shadow-md transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
           style={{ background: 'var(--surface-1)', border: '1px solid var(--border-hairline)' }}>
@@ -155,7 +214,7 @@ export const FilaConversacion = memo(function FilaConversacion({
     );
   }
   return (
-    <li className="border-b border-[var(--border-hairline)]" data-fila={c.id}>
+    <li className={borde} data-fila={c.id}>
       <FilaDeslizable acciones={lista}>{fila}</FilaDeslizable>
     </li>
   );

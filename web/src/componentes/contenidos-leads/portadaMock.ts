@@ -66,10 +66,10 @@ function defs(c1: string, c2: string, vertical = false): string {
 }
 
 /** Persona hablando a cámara, con algo de volumen (sombra en el cuello, cejas, brillo en el pelo). */
-function persona(h: number, x = 180, dy = 0): string {
+function persona(h: number, x = 180, dy = 0, peloLargo?: boolean): string {
   const piel = PIEL[h % PIEL.length], pelo = PELO[(h >>> 3) % PELO.length];
   const remera = ['#111827', '#f8fafc', '#1d4ed8', '#be185d', '#065f46', '#f59e0b'][(h >>> 5) % 6];
-  const largo = (h >>> 7) % 2 === 0;
+  const largo = peloLargo ?? (h >>> 7) % 2 === 0;
   return `<g transform='translate(0 ${dy})' filter='url(#sc)'>
     <path d='M${x - 150} 640 C${x - 146} 528 ${x - 86} 482 ${x} 478 C${x + 86} 482 ${x + 146} 528 ${x + 150} 640 Z' fill='${remera}'/>
     <path d='M${x - 150} 640 C${x - 146} 528 ${x - 86} 482 ${x} 478 L${x} 640 Z' fill='#000' opacity='.12'/>
@@ -177,6 +177,31 @@ function post(titulo: string, h: number): string {
 const cache = new Map<string, string>();
 
 /** URL (data:) de una portada inventada para esta publicación. */
+// Fondos suaves para las fotos de perfil de mentira (como una foto con luz de ventana).
+const FONDOS_PERFIL: Array<[string, string]> = [
+  ['#e0e7ff', '#c7d2fe'], ['#fce7f3', '#fbcfe8'], ['#dcfce7', '#bbf7d0'], ['#fef3c7', '#fde68a'],
+  ['#e0f2fe', '#bae6fd'], ['#ede9fe', '#ddd6fe'], ['#ffedd5', '#fed7aa'], ['#f1f5f9', '#e2e8f0'],
+];
+
+/**
+ * Foto de perfil de mentira (solo demo de Kunfupay): una persona de frente sobre
+ * un fondo suave, siempre igual para el mismo lead. Pelo largo si el nombre
+ * termina en «a» (Sofía, Lucía…), para que se vea creíble.
+ */
+export function fotoPerfilMock(clave: string, nombre?: string | null): string {
+  const h = hash(clave);
+  const [a, b] = FONDOS_PERFIL[(h >>> 9) % FONDOS_PERFIL.length];
+  const primero = (nombre ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+  const largo = primero ? /a$/.test(primero.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) : undefined;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='54 258 252 252'>
+    <defs><linearGradient id='f' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${a}'/><stop offset='1' stop-color='${b}'/></linearGradient>
+    <filter id='sc' x='-20%' y='-20%' width='140%' height='160%'><feDropShadow dx='0' dy='6' stdDeviation='8' flood-color='#000' flood-opacity='.18'/></filter></defs>
+    <rect x='54' y='258' width='252' height='252' fill='url(#f)'/>
+    ${persona(h, 180, 0, largo)}
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace(/\s{2,}/g, ' '))}`;
+}
+
 export function portadaMock(titulo: string, tipo?: string | null): string {
   const clave = `${tipo}|${titulo}`;
   const hecha = cache.get(clave);

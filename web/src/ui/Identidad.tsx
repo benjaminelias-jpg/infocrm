@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import { EN_KUNFUPAY, REPLICA_KUNFUPAY } from '../modo';
+import { fotoPerfilMock } from '../componentes/contenidos-leads/portadaMock';
+
 // Cómo se ve un lead en TODA la app: avatar (foto de Instagram o iniciales
 // con un color fijo por persona), nombre y @usuario. Regla de respaldo:
 // nombre → @usuario → "Lead sin nombre".
@@ -22,13 +26,16 @@ export function Avatar({ id, nombre, usuario, foto, tam = 32, punto }: {
   tam?: number; /** Puntito (ej. no leídos) en la esquina. */ punto?: string;
 }) {
   const clave = id || usuario || nombre || '?';
+  const [rota, setRota] = useState(false);
+  // En la demo de Kunfupay, quien no tiene foto lleva una de mentira (en producción, nunca).
+  const src = (!rota && foto) || (REPLICA_KUNFUPAY ? fotoPerfilMock(clave, nombre || usuario) : null);
   return (
     <span className="relative inline-flex shrink-0" style={{ width: tam, height: tam }} aria-hidden>
-      {foto
-        ? <img src={foto} alt="" className="h-full w-full rounded-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
+      {src
+        ? <img src={src} alt="" className="h-full w-full rounded-full object-cover" loading="lazy" referrerPolicy="no-referrer" onError={() => setRota(true)} />
         : (
           <span className="flex h-full w-full items-center justify-center rounded-full font-semibold text-white"
-            style={{ background: colorDe(clave), fontSize: Math.max(10, Math.round(tam * 0.38)) }}>
+            style={{ background: EN_KUNFUPAY ? 'linear-gradient(to bottom right, #9c87fe, #5c21e0)' : colorDe(clave), fontSize: Math.max(10, Math.round(tam * 0.38)) }}>
             {inicialesDe(nombre, usuario)}
           </span>
         )}

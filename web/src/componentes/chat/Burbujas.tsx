@@ -43,8 +43,8 @@ function estiloDe(m: Mensaje): Estilo {
 }
 
 const FONDOS: Record<Estilo, React.CSSProperties> = {
-  lead: { background: 'var(--surface-1)', border: '1px solid var(--border-hairline)' },
-  propio: { background: 'var(--series-1)', color: 'white' },
+  lead: { background: 'var(--burbuja-lead, var(--surface-1))', border: '1px solid var(--border-hairline)' },
+  propio: { background: 'var(--burbuja-mia, var(--series-1))', color: 'white' },
   auto: { background: 'color-mix(in srgb, var(--series-1) 13%, var(--surface-1))', border: '1px solid color-mix(in srgb, var(--series-1) 28%, transparent)' },
   fallo: { background: 'var(--surface-1)', border: '1.5px dashed var(--status-critical)' },
   prueba: { background: 'var(--surface-1)', border: '1.5px dashed var(--status-warning)' },
@@ -104,7 +104,7 @@ export function ListaMensajes({ mensajes }: { mensajes: Mensaje[] }) {
               {inicio && sale && m.autor_tipo === 'equipo' && estilo !== 'auto' && (
                 <span className="mb-0.5 px-1 text-[11px] text-[var(--text-muted)]">{m.autor}</span>
               )}
-              <div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-[14px] leading-snug md:max-w-[75%] md:text-[13px] ${sale ? (fin ? 'rounded-br-md' : '') : (fin ? 'rounded-bl-md' : '')}`}
+              <div className={`max-w-[85%] kfp-burbuja rounded-xl px-3 py-1.5 text-[14px] leading-snug md:max-w-[75%] md:text-[13px] ${sale ? (fin ? 'rounded-br-md' : '') : (fin ? 'rounded-bl-md' : '')}`}
                 style={FONDOS[estilo]}>
                 <Contenido m={m} claro={claro} />
                 <span className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${claro ? 'text-white/75' : 'text-[var(--text-muted)]'}`}
@@ -170,8 +170,8 @@ export function BurbujaLocal({ m, onDeshacer, onReintentar, onDescartar }: {
   const icono = m.vista.tipo === 'audio' ? '🎙️ ' : m.vista.tipo === 'pago' ? '💳 ' : m.vista.tipo && m.vista.tipo !== 'texto' ? '🔗 ' : '';
   return (
     <div className="mt-2 flex flex-col items-end">
-      <div className={`max-w-[85%] rounded-xl rounded-br-md px-3 py-1.5 text-[14px] leading-snug md:max-w-[75%] md:text-[13px] ${m.estado === 'enviando' ? 'opacity-70' : ''}`}
-        style={fallo ? FONDOS.fallo : { background: 'var(--series-1)', color: 'white' }}>
+      <div className={`kfp-burbuja max-w-[85%] rounded-xl rounded-br-md px-3 py-1.5 text-[14px] leading-snug md:max-w-[75%] md:text-[13px] ${m.estado === 'enviando' ? 'opacity-70' : ''}`}
+        style={fallo ? FONDOS.fallo : FONDOS.propio}>
         <span className="block whitespace-pre-wrap break-words">
           {icono}{m.vista.nombre && m.vista.tipo !== 'texto' ? <strong className="font-medium">{m.vista.nombre}</strong> : <ConEnlaces texto={m.vista.texto} claro={!fallo} />}
         </span>

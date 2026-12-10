@@ -8,6 +8,7 @@ import { IconoChat } from './iconos';
 import { useBandeja, type Bandeja } from './useBandeja';
 import { leerBorrador, suscribirBorradores } from './util';
 import type { Conteos, Conversacion, FiltroChat } from './tipos';
+import { EN_KUNFUPAY } from '../../modo';
 
 // Columna de conversaciones: buscador (en el servidor, en TODOS los leads),
 // filtros con contador que se deslizan en el celular, la lista que carga más
@@ -111,6 +112,32 @@ export function ListaConversaciones({
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label="Conversaciones">
       {arriba}
+      {EN_KUNFUPAY ? (
+        // Como la Bandeja de Auto DM: título, buscador y un desplegable con los filtros.
+        <div className="kfp-lista-cabeza space-y-2 px-3 pb-2.5 pt-3.5">
+          <div className="flex items-center gap-1.5">
+            <h2 className="kfp-fs-16 min-w-0 flex-1 truncate pl-0.5 font-bold tracking-[-0.02em] text-[var(--text-primary)]">Bandeja</h2>
+            <BotonIcono etiqueta="Traer mis chats de Instagram" onClick={traerDeInstagram} variante="secundario" tamano="sm">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><path d="M21 3v5h-5" /></svg>
+            </BotonIcono>
+            <BotonIcono etiqueta="Recursos y atajos" onClick={onRecursos} variante="secundario" tamano="sm">
+              <IconoChat nombre="microfono" tam={16} />
+            </BotonIcono>
+          </div>
+          <Buscador valor={q} onCambiar={onQ} placeholder="Buscar por nombre o @usuario" />
+          {buscando ? (
+            <p className="kfp-fs-12 px-0.5 text-[var(--text-muted)]" aria-live="polite">
+              {bandeja.cargando ? 'Buscando en todos tus leads…' : `Resultados en todos tus leads${items.length ? ` (${fmtNum(items.length)}${bandeja.hayMas ? '+' : ''})` : ''}`}
+            </p>
+          ) : (
+            <select className="kfp-select" value={filtro} onChange={(e) => onFiltro(e.target.value as FiltroChat)} aria-label="Qué conversaciones ver">
+              {visibles.map((f) => (
+                <option key={f.id} value={f.id}>{f.texto}{conteos && conteos[f.id] ? ` · ${fmtNum(conteos[f.id])}` : ''}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      ) : (
       <div className="space-y-2 border-b border-[var(--border-hairline)] px-3 pb-2.5 pt-3">
         <div className="flex items-center gap-2">
           <Buscador valor={q} onCambiar={onQ} placeholder="Buscar por nombre o @usuario" className="min-w-0 flex-1" />
@@ -141,6 +168,7 @@ export function ListaConversaciones({
           <p className="px-0.5 text-[12px] text-[var(--text-muted)]">Mostrando: <b className="font-medium text-[var(--text-secondary)]">{visibles.find((f) => f.id === filtro)?.texto ?? ''}</b></p>
         )}
       </div>
+      )}
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {bandeja.error && !items.length ? (
@@ -150,7 +178,7 @@ export function ListaConversaciones({
         ) : (
           <>
             {items.length > 0 && (
-              <ul aria-label={buscando ? 'Resultados de la búsqueda' : 'Conversaciones'}>
+              <ul aria-label={buscando ? 'Resultados de la búsqueda' : 'Conversaciones'} className={EN_KUNFUPAY ? 'px-2 pb-2' : undefined}>
                 {items.map((c) => (
                   <FilaConversacion key={c.id} c={c} activa={c.id === selId} borrador={leerBorrador(c.id)}
                     resaltar={c.id === resaltarId} yoId={yoId} acciones={acciones} onAbrir={onAbrir} escritorio={escritorio} />

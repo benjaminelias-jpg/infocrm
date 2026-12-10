@@ -13,6 +13,7 @@ import { conversacionEnMemoria, useBandeja } from '../componentes/chat/useBandej
 import { precargarHilo } from '../componentes/chat/useHilo';
 import { esTactil } from '../componentes/chat/util';
 import type { Conversacion, FiltroChat } from '../componentes/chat/tipos';
+import { EN_KUNFUPAY } from '../modo';
 
 // Chat del setter.
 //  - Celular y tablet: /chat es la lista y /chat/:leadId la conversación a
@@ -39,7 +40,8 @@ export default function Chat() {
   const [params, setParams] = useSearchParams();
   const aviso = useAviso();
   const unaColumna = useEsMovil(1024);
-  const panelFijo = !useEsMovil(1280);
+  // Dentro de Kunfupay el ancho es el del embed: Recursos se abre encima, no como tercera columna.
+  const panelFijo = !useEsMovil(1280) && !EN_KUNFUPAY;
   const movil = useEsMovil();
   const tactil = useMemo(() => esTactil(), []);
   const mio = yo();
@@ -276,12 +278,13 @@ export default function Chat() {
   const porResponder = bandeja.conteos?.por_responder ?? 0;
   const primeraPendiente = filas.find((c) => c.ultimo_dir === 'entrante' && !c.archivado) ?? filas[0] ?? null;
 
-  return (
-    <div className="alto-app flex flex-col overflow-hidden">
-      {!unaColumna && <AvisoInstagram estado={ig} />}
+  // Dentro de Kunfupay (escritorio): la bandeja va en un marco, como Auto DM — lista
+  // a la izquierda sobre gris, conversación a la derecha sobre blanco.
+  const marco = EN_KUNFUPAY && !unaColumna;
+  const columnas = (
       <div className="flex min-h-0 flex-1">
         {(!unaColumna || !sel) && (
-          <div className={`flex min-h-0 flex-col ${unaColumna ? 'w-full' : 'w-[320px] shrink-0 border-r border-[var(--border-hairline)] xl:w-[340px]'}`}>
+          <div className={`flex min-h-0 flex-col ${unaColumna ? 'w-full' : `${marco ? 'kfp-bandeja-lista w-[330px] xl:w-[350px]' : 'w-[320px] xl:w-[340px]'} shrink-0 border-r border-[var(--border-hairline)]`}`}>
             <ListaConversaciones bandeja={bandeja} items={filas} filtro={filtro} onFiltro={(f) => setFiltroUrl(f)}
               q={q} onQ={setQ} selId={sel} onAbrir={abrir} acciones={accionesFila} onRecursos={() => abrirRecursos()}
               yoId={mio.id} resaltarId={unaColumna && !sel ? ultimoAbierto : null}
@@ -315,6 +318,17 @@ export default function Chat() {
           </aside>
         )}
       </div>
+  );
+
+  return (
+    <div className={`alto-app flex flex-col overflow-hidden ${marco ? 'kfp-con-marco' : ''}`}>
+      {!unaColumna && !marco && <AvisoInstagram estado={ig} />}
+      {marco ? (
+        <div className="kfp-marco kfp-bandeja flex min-h-0 flex-1 flex-col">
+          <AvisoInstagram estado={ig} compacto />
+          {columnas}
+        </div>
+      ) : columnas}
 
       {recursosAbierto && !panelFijo && (
         <div className="fixed inset-0 z-[55] flex items-end justify-end md:items-stretch">

@@ -474,7 +474,7 @@ function Resumen({ lead, onMarcar, onEditar, onVolver }: {
         <TituloChico>De dónde vino</TituloChico>
         {lead.contenido_titulo ? (
           <div className="flex items-start gap-3">
-            <Portada url={lead.contenido_thumbnail} tipo={lead.contenido_tipo} tam="sm" />
+            <Portada url={lead.contenido_thumbnail} titulo={lead.contenido_titulo} tipo={lead.contenido_tipo} tam="sm" />
             <div className="min-w-0 flex-1">
               {lead.contenido_permalink ? (
                 <a href={lead.contenido_permalink} target="_blank" rel="noreferrer"

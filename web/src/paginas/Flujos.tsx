@@ -508,16 +508,21 @@ function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
   const alternar = (c: string) => setCerradas((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <Boton variante="primario" onClick={onNuevo} className="!h-12 !px-6 !text-[16px]">＋ Nueva automatización</Boton>
-        <Boton variante="secundario" onClick={() => { setNombre(''); setNuevaCarpeta({}); }} className="!h-12 !px-5 !text-[16px]">📁 Nueva carpeta</Boton>
-        {flujos.length > 8 && <Buscador valor={q} onCambiar={setQ} placeholder="Buscar…" className="w-full sm:ml-auto sm:w-[260px]" />}
+    <div className="space-y-4">
+      {/* Arriba, en una fila: cuántas hay, buscar y crear (como el encabezado de Auto DM). */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto min-w-0">
+          <h2 className="kfp-fs-16 font-bold tracking-[-0.02em]">Tus automatizaciones</h2>
+          <p className="kfp-fs-13 text-[var(--text-muted)]">{flujos.length === 1 ? '1 automatización' : `${flujos.length} automatizaciones`}{flujos.some((f) => f.activo) ? ` · ${flujos.filter((f) => f.activo).length} encendidas` : ''}</p>
+        </div>
+        {flujos.length > 4 && <Buscador valor={q} onCambiar={setQ} placeholder="Buscar…" className="w-full sm:w-[240px]" />}
+        <Boton variante="secundario" onClick={() => { setNombre(''); setNuevaCarpeta({}); }}>📁 Nueva carpeta</Boton>
+        <Boton variante="primario" onClick={onNuevo}>＋ Nueva automatización</Boton>
       </div>
       {bannerIg}
 
       {flujos.length === 0 ? (
-        <div className="tarjeta flex flex-col items-center gap-4 px-6 py-14 text-center">
+        <div className="kfp-marco flex flex-col items-center gap-4 px-6 py-14 text-center">
           <span className="text-[44px]" aria-hidden>⚡</span>
           <h2 className="text-[22px] font-semibold">Creá tu primera automatización</h2>
           <p className="max-w-md text-[16px] text-[var(--text-secondary)]">Ejemplo: alguien comenta «GUÍA» en tu reel y le llega la guía por mensaje, sola.</p>
@@ -531,21 +536,21 @@ function ListaFacil({ flujos, bannerIg, onNuevo, onCambio }: {
             {g.carpeta !== null && (
               <div className="mb-2 flex items-center gap-2">
                 <button type="button" onClick={() => alternar(g.carpeta!)} aria-expanded={abierta}
-                  className="ui-foco flex items-center gap-2 rounded-xl px-1 py-1 text-[18px] font-semibold text-[var(--text-primary)]">
+                  className="kfp-fs-14 ui-foco flex items-center gap-2 rounded-lg px-1 py-0.5 font-semibold text-[var(--text-primary)]">
                   <span aria-hidden>{abierta ? '📂' : '📁'}</span>{g.carpeta}
-                  <span className="text-[15px] font-normal text-[var(--text-muted)]">({g.items.length})</span>
+                  <span className="kfp-fs-13 font-normal text-[var(--text-muted)]">({g.items.length})</span>
                 </button>
                 {g.items.length === 0 && vacias.includes(g.carpeta) && (
-                  <button type="button" onClick={() => borrarCarpetaVacia(g.carpeta!)} className="ui-foco text-[14px] text-[var(--text-muted)] underline">Quitar carpeta</button>
+                  <button type="button" onClick={() => borrarCarpetaVacia(g.carpeta!)} className="kfp-fs-13 ui-foco text-[var(--text-muted)] underline">Quitar carpeta</button>
                 )}
               </div>
             )}
             {g.carpeta !== null && carpetas.length > 0 && g.items.length === 0 && abierta && (
-              <p className="tarjeta px-5 py-4 text-[15px] text-[var(--text-muted)]">Carpeta vacía. Para meter una automatización, tocá ⋯ y «Mover a carpeta».</p>
+              <p className="kfp-marco kfp-fs-13 px-4 py-3 text-[var(--text-muted)]">Carpeta vacía. Para meter una automatización, tocá ⋯ y «Mover a carpeta».</p>
             )}
-            {g.carpeta === null && carpetas.length > 0 && <h3 className="mb-2 px-1 text-[18px] font-semibold">Sin carpeta</h3>}
-            {abierta && (
-              <div className="space-y-3">
+            {g.carpeta === null && carpetas.length > 0 && <h3 className="kfp-fs-14 mb-2 px-1 font-semibold">Sin carpeta</h3>}
+            {abierta && g.items.length > 0 && (
+              <div className="kfp-marco divide-y divide-[var(--border-hairline)]">
                 {g.items.map((fl) => (
                   <FilaFacil key={fl.id} fl={fl} carpetas={carpetas}
                     onAbrir={() => navegar(`/flujos/${fl.id}`)} onProbar={() => navegar(`/flujos/${fl.id}?probar=1`)}
@@ -577,23 +582,23 @@ function FilaFacil({ fl, carpetas, onAbrir, onProbar, onActivo, onDuplicar, onBo
   const [seguro, setSeguro] = useState(false);
   const fallo = Number(fl.errores_7d) > 0;
   return (
-    <div className="tarjeta flex items-center gap-4 px-5 py-4 hover:shadow-md" role="button" tabIndex={0} onClick={onAbrir}
+    <div className="ui-foco flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[color-mix(in_srgb,var(--accion)_5%,transparent)]" role="button" tabIndex={0} onClick={onAbrir}
       onKeyDown={(e) => { if (e.key === 'Enter') onAbrir(); }} style={{ cursor: 'pointer' }}>
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-[22px]"
-        style={{ background: fl.activo ? 'color-mix(in srgb, var(--accion) 14%, transparent)' : 'var(--page-plane)' }} aria-hidden>⚡</span>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[18px]"
+        style={{ background: fl.activo ? 'var(--tint)' : 'var(--surface-2)' }} aria-hidden>⚡</span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[18px] font-semibold text-[var(--text-primary)]">{fl.nombre}</div>
-        <div className="mt-0.5 truncate text-[15px] text-[var(--text-secondary)]">{fallo ? '⚠️ Tuvo un problema, abrila para revisar' : cuando(fl)}</div>
+        <div className="kfp-fs-14 truncate font-semibold text-[var(--text-primary)]">{fl.nombre}</div>
+        <div className="kfp-fs-13 mt-0.5 truncate text-[var(--text-muted)]">{fallo ? '⚠️ Tuvo un problema, abrila para revisar' : cuando(fl)}</div>
       </div>
       <div className="flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         {fl.disparo !== 'manual' && (
           <Interruptor activo={fl.activo} onCambiar={onActivo}
-            etiqueta={<span className="hidden text-[15px] font-medium sm:inline">{fl.activo ? 'Encendida' : 'Apagada'}</span>} />
+            etiqueta={<span className="kfp-fs-13 hidden w-[68px] font-medium sm:inline">{fl.activo ? 'Encendida' : 'Apagada'}</span>} />
         )}
         <Menu alinear="derecha" ancho={240} disparador={({ alternar, ref, abierto }) => (
           <button ref={ref} type="button" onClick={alternar} aria-label="Más opciones" aria-expanded={abierto}
-            className="ui-foco flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--page-plane)]">
-            <Icono nombre="puntos" tam={22} />
+            className="ui-foco flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--text-secondary)] hover:bg-[var(--surface-2)]">
+            <Icono nombre="puntos" tam={18} />
           </button>
         )}>
           <ItemMenu icono="✏️" onClick={onAbrir}>Editar</ItemMenu>
@@ -952,7 +957,9 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
   );
 
   return (
-    <div className="alto-app flex flex-col">
+    <div className={`alto-app flex flex-col ${EN_KUNFUPAY ? 'kfp-con-marco' : ''}`}>
+      {/* Dentro de Kunfupay todo el editor va en un marco: se ve dónde empieza y termina la pizarra. */}
+      <div className={EN_KUNFUPAY ? 'kfp-marco flex min-h-0 flex-1 flex-col' : 'contents'}>
       {/* Cabecera: una sola fila (en el celular, lo secundario va al ⋯) */}
       <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] px-2 py-2 sm:px-3">
         <button type="button" onClick={volver} aria-label="Volver a mis automatizaciones"
@@ -1014,11 +1021,12 @@ function Editor({ flujoId, flujos, ctx, ig, plantilla, probarAlAbrir, borradorAl
         </div>
       )}
 
-      <div className="min-h-0 flex-1">
+      <div className="kfp-lienzo min-h-0 flex-1">
         <Suspense fallback={<div className="flex h-full items-center justify-center gap-2 text-[13px] text-[var(--text-muted)]" aria-busy="true"><Girando /> Abriendo la pizarra…</div>}>
           <Pizarra form={form} setForm={setForm} ctx={ctx} marcados={marcados} advertidos={advertidos} notas={notas} conteos={conteos}
             recorrido={recorrido} enfocar={enfocar} />
         </Suspense>
+      </div>
       </div>
 
       {movil && (

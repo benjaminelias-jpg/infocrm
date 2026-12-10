@@ -314,7 +314,7 @@ function Marco({ children }: { children: React.ReactNode }) {
               Sin conexión: lo que hagas puede no guardarse hasta que vuelva internet.
             </div>
           )}
-          <FranjaPrueba rol={sesion?.usuario?.rol} />
+          {/* Dentro de Kunfupay no va la franja de «leads de prueba»: todo el espacio para el CRM. */}
           <ErrorPantalla key={ruta}>
             <Suspense fallback={<div aria-busy="true" aria-label="Cargando"><EsqueletoPantalla /></div>}>{children}</Suspense>
           </ErrorPantalla>
