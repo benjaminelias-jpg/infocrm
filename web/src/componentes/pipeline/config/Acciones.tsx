@@ -66,14 +66,14 @@ export default function EditorAcciones({ etapa, recursos, flujos, conexiones, on
         return (
           <Campo error={falta ?? undefined} ayuda="Solo le llega si el lead te escribió en las últimas 24 h (regla de Instagram).">
             <TextoConVariables valor={a.texto ?? ''} onCambio={(v) => set(a._k, 'texto', v)} filas={3} etiqueta="Mensaje del DM"
-              placeholder="¡Hola {{nombre}}! Te confirmo la llamada 🙌" invalido={!!falta} onBlur={() => tocar(a._k)} />
+              placeholder="¡Hola! Te confirmo la llamada 🙌" invalido={!!falta} onBlur={() => tocar(a._k)} />
           </Campo>
         );
       case 'nota':
         return (
           <Campo error={falta ?? undefined}>
             <TextoConVariables valor={a.texto ?? ''} onCambio={(v) => set(a._k, 'texto', v)} linea etiqueta="Texto de la nota"
-              placeholder="Llamar a {{nombre}} en 24 h" invalido={!!falta} onBlur={() => tocar(a._k)} />
+              placeholder="Llamar en 24 h" invalido={!!falta} onBlur={() => tocar(a._k)} />
           </Campo>
         );
       case 'etiquetar':

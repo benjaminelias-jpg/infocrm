@@ -77,6 +77,8 @@ describe('palabras clave', () => {
   it('encuentra la palabra dentro del comentario, sin importar mayúsculas ni tildes', () => {
     expect(coincidePalabra('Quiero la GUÍA porfa!!', 'guia')).toBe(true);
     expect(coincidePalabra('info por favor', 'GUIA, info')).toBe(true);
+    for (const t of ['GUIA', 'Guia', 'guia', 'Guía', 'gUiA']) expect(coincidePalabra(t, 'guia')).toBe(true);
+    for (const t of ['GUIA', 'Guia', 'guia']) expect(coincidePalabra(t, 'Guía')).toBe(true);
     expect(coincidePalabra('me guiaron mal', 'guia')).toBe(false); // palabra entera
     expect(coincidePalabra('lo que sea', '')).toBe(true);          // comodín
   });

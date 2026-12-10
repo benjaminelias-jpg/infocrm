@@ -25,7 +25,7 @@ import { PanelKunfuCalendar, useKunfuCalendar } from '../kunfupay/KunfuCalendar'
 
 import {
   CONTADORES, OPERADORES, DISPAROS, MAX_BOTONES, MAX_TEXTO, MAX_TITULO, NODOS, alcanzables, altoEstimado, conVariables, conectar, describirCondicion, fmtMin, lugarLibre, nuevoPaso, ordenar, quitarYUnir, salidas, uid,
-  PALETA, BLOQUES, ACCIONES, GRUPOS_ACCION, TIPOS_CAMPO, CAMPOS_SISTEMA, ANCHO_NODO, esApertura, botonesFlujo, esLink, verValor, nuevoBoton, nuevaPregunta, primerosMensajes,
+  PALETA, BLOQUES, ACCIONES, GRUPOS_ACCION, TIPOS_CAMPO, CAMPOS_SISTEMA, ANCHO_NODO, esApertura, botonesFlujo, esLink, APERTURA_TEXTO, APERTURA_BOTON, palabrasDe, claveDePalabra, verValor, nuevoBoton, nuevaPregunta, primerosMensajes,
   type Ctx, type Paso, type CampoUsuario,
   cadenaAgenda, sanear,
 } from './pizarra/modelo';
@@ -555,7 +555,7 @@ function Lienzo({ form, setForm, ctx, marcados, recorrido, advertidos = [], nota
   const publicas = form.disparo === 'comentario' ? ((nodos.find((n) => n.tipo === 'inicio')?.respuesta_publica ?? []) as string[]).filter((x) => String(x).trim()).length : 0;
   const palabraDisparo = String(form.palabra_clave ?? '').trim();
   const detalleDisparo = sinDisparo ? '' : [
-    palabraDisparo && disp.palabra ? `«${palabraDisparo}»` : trigger ? CUALQUIERA[form.disparo] : '',
+    palabraDisparo && disp.palabra ? palabrasDe(palabraDisparo).map((x) => `«${x}»`).join(' · ') : trigger ? CUALQUIERA[form.disparo] : '',
     contenidoDisparo ? 'en una publicación' : '',
   ].filter(Boolean).join(' · ');
 
@@ -1047,7 +1047,7 @@ function PanelDisparador({ form, setForm, ctx }: { form: any; setForm: (f: (x: a
               ? <span className="flex items-center gap-2">{miniaturaDe(contenido) && <img src={miniaturaDe(contenido)!} alt="" className="h-6 w-6 rounded object-cover" />}<span className="truncate">{String(contenido.caption || contenido.titulo || 'Publicación elegida')}</span></span>
               : (form.disparo === 'historia' ? 'Cualquier historia' : 'Cualquier publicación'))
             : paso === 'palabra'
-              ? fila(paso, 'Palabra clave', palabra ? `«${palabra}»` : CUALQUIERA[form.disparo])
+              ? fila(paso, palabrasDe(palabra).length > 1 ? 'Palabras clave' : 'Palabra clave', palabra ? palabrasDe(palabra).map((x) => `«${x}»`).join(' · ') : CUALQUIERA[form.disparo])
               : fila(paso, 'Respuesta en comentarios', publicas ? `Sí · ${publicas === 1 ? '1 versión' : `${publicas} versiones`}` : 'No responde en público'))}
         </div>
       )}
@@ -1055,20 +1055,57 @@ function PanelDisparador({ form, setForm, ctx }: { form: any; setForm: (f: (x: a
   );
 }
 
-/** Qué tienen que comentar / escribir: cualquier cosa o una palabra clave. */
+/** Qué tienen que comentar / escribir: cualquier cosa o una o varias palabras clave. */
+/** «guia» → «GUIA, Guia o guia» para mostrar que no importan las mayúsculas. */
+function ejemplosDe(p: string) {
+  const b = claveDePalabra(p) || p.toLowerCase();
+  const vs = [b.toUpperCase(), b.charAt(0).toUpperCase() + b.slice(1), b];
+  return `${vs[0]}, ${vs[1]} o ${vs[2]}`;
+}
+
 function QueEscriben({ form, setForm }: { form: any; setForm: (f: (x: any) => any) => void }) {
-  const tiene = String(form.palabra_clave ?? '').trim() !== '';
-  const [conPalabra, setConPalabra] = useState(tiene);
-  const activo = conPalabra || tiene;
+  const palabras = palabrasDe(form.palabra_clave);
+  const [conPalabra, setConPalabra] = useState(palabras.length > 0);
+  const [nueva, setNueva] = useState('');
+  const activo = conPalabra || palabras.length > 0;
+  const fijar = (ps: string[]) => setForm((f) => ({ ...f, palabra_clave: ps.join(', ') }));
+  function sumar(texto: string) {
+    const extra = texto.split(',').map((x) => x.trim().slice(0, 60)).filter(Boolean);
+    if (!extra.length) return;
+    const lista = [...palabras];
+    for (const x of extra) if (claveDePalabra(x) && !lista.some((y) => claveDePalabra(y) === claveDePalabra(x))) lista.push(x);
+    fijar(lista);
+    setNueva('');
+  }
   return (
     <div className="space-y-2">
       <FilaChips>
-        <Chip activo={!activo} onClick={() => { setConPalabra(false); setForm((f) => ({ ...f, palabra_clave: '' })); }}>{CUALQUIERA[form.disparo] ?? 'Cualquiera'}</Chip>
-        <Chip activo={activo} onClick={() => setConPalabra(true)}>Una palabra clave</Chip>
+        <Chip activo={!activo} onClick={() => { setConPalabra(false); setNueva(''); fijar([]); }}>{CUALQUIERA[form.disparo] ?? 'Cualquiera'}</Chip>
+        <Chip activo={activo} onClick={() => setConPalabra(true)}>Palabras clave</Chip>
       </FilaChips>
       {activo && (
-        <Entrada value={form.palabra_clave ?? ''} onChange={(e) => setForm((f) => ({ ...f, palabra_clave: e.target.value }))}
-          placeholder="ej. GUIA, INFO (separadas por coma)" aria-label="Palabras clave" autoFocus />
+        <div className="space-y-2">
+          {palabras.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {palabras.map((x) => (
+                <span key={x} className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[13px] font-medium"
+                  style={{ borderColor: 'var(--border-hairline)', background: 'var(--surface-1)' }}>
+                  {x}
+                  <button type="button" aria-label={`Quitar ${x}`} onClick={() => fijar(palabras.filter((y) => y !== x))}
+                    className="ui-foco -mr-1 flex h-5 w-5 items-center justify-center rounded text-[11px] text-[var(--text-muted)] hover:text-[var(--status-critical)]">✕</button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-1.5">
+            <Entrada value={nueva} onChange={(e) => { const v = e.target.value; if (v.includes(',')) sumar(v); else setNueva(v); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sumar(nueva); } }}
+              onBlur={() => sumar(nueva)} autoFocus={!palabras.length}
+              placeholder={palabras.length ? 'Otra palabra…' : 'ej. GUIA'} aria-label="Agregar palabra clave" className="min-w-0 flex-1" />
+            <Boton variante="secundario" onClick={() => sumar(nueva)} disabled={!nueva.trim()}>+ Agregar</Boton>
+          </div>
+          <p className="text-[12px] text-[var(--text-muted)]">Da igual mayúsculas o tildes: «{palabras[0] || 'guia'}» detecta {ejemplosDe(palabras[0] || 'guia')}, también dentro de una frase.</p>
+        </div>
       )}
     </div>
   );
@@ -1200,7 +1237,7 @@ function CamposPasoBase({ p, onChange, ctx }: { p: Paso; onChange: (p: Paso) => 
       return (
         <Campo etiqueta="Mensaje">
           <TextoConVariables valor={String(p.texto ?? p.recurso ?? '')} onCambio={(v) => onChange({ ...p, tipo: 'enviar_dm', texto: v })}
-            filas={5} placeholder="Hola {{nombre}} 👋 …" autoFoco={foco} />
+            filas={4} placeholder="Escribí el mensaje…" autoFoco={foco} />
         </Campo>
       );
     case 'responder_comentario': {
@@ -1803,10 +1840,9 @@ function EditorMensaje({ p, onChange, ctx, primero, disparo }: { p: Paso; onChan
       {conApertura && (
         <div className="space-y-2 rounded-xl p-3" style={{ background: 'color-mix(in srgb, var(--series-1) 7%, var(--surface-1))', border: '1px solid color-mix(in srgb, var(--series-1) 22%, transparent)' }}>
           <div className="text-[12.5px] font-medium">👋 Mensaje de apertura</div>
-          <p className="text-[11.5px] text-[var(--text-secondary)]">Por un comentario Instagram deja mandar un solo mensaje hasta que te responda. Primero sale este texto con su botón; al tocarlo, le llega todo lo de abajo.</p>
-          <TextoConVariables valor={String(p.apertura_texto ?? '')} onCambio={(v) => onChange({ ...p, apertura_texto: v })} filas={2}
-            placeholder="¡Hola {{nombre}}! 👋 Gracias por tu comentario. Tocá el botón y te lo mando por acá 👇" max={MAX_TEXTO} />
-          <Entrada value={p.apertura_boton ?? ''} maxLength={MAX_TITULO} onChange={(e) => onChange({ ...p, apertura_boton: e.target.value })} placeholder="¡Sí, quiero!" aria-label="Botón del mensaje de apertura" />
+          <TextoConVariables valor={String(p.apertura_texto ?? APERTURA_TEXTO)} onCambio={(v) => onChange({ ...p, apertura_texto: v })} filas={2}
+            placeholder={APERTURA_TEXTO} max={MAX_TEXTO} etiqueta="Mensaje de apertura" />
+          <Entrada value={p.apertura_boton ?? APERTURA_BOTON} maxLength={MAX_TITULO} onChange={(e) => onChange({ ...p, apertura_boton: e.target.value })} placeholder={APERTURA_BOTON} aria-label="Botón del mensaje de apertura" />
         </div>
       )}
       <div className="space-y-2">
@@ -1894,7 +1930,7 @@ function EditorMensaje({ p, onChange, ctx, primero, disparo }: { p: Paso; onChan
 function EditorBloque({ b, ctx, onCambio, foco, generarAgenda }: { b: any; ctx: Ctx; onCambio: (c: Record<string, any>) => void; foco?: boolean; generarAgenda?: () => void }) {
   switch (b.tipo) {
     case 'texto':
-      return <TextoConVariables valor={String(b.texto ?? '')} onCambio={(v) => onCambio({ texto: v })} filas={3} placeholder="Hola {{nombre}} 👋 …" autoFoco={foco} max={MAX_TEXTO} />;
+      return <TextoConVariables valor={String(b.texto ?? '')} onCambio={(v) => onCambio({ texto: v })} filas={2} placeholder="Escribí el mensaje…" autoFoco={foco} max={MAX_TEXTO} />;
     case 'enlace':
       return (
         <div className="space-y-1.5">
@@ -2121,7 +2157,7 @@ function VentanaAccionCampo({ abierto, a, ctx, onCerrar, onCambio }: { abierto: 
                 ))}
               </FilaChips>
               {modo === 'fijar' && def.tipo === 'texto' && (
-                <TextoConVariables valor={String(a.valor ?? '')} onCambio={(v) => onCambio({ valor: v })} linea placeholder="ej. fitness, {{nombre}}…" max={500} />
+                <TextoConVariables valor={String(a.valor ?? '')} onCambio={(v) => onCambio({ valor: v })} linea placeholder="ej. fitness" max={500} />
               )}
               {modo === 'fijar' && def.tipo === 'numero' && (
                 <Entrada type="number" inputMode="decimal" value={a.valor ?? ''} onChange={(e) => onCambio({ valor: e.target.value })} placeholder="ej. 20000" aria-label="Número" />

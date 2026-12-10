@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { AreaTexto, Entrada } from '../ui';
 
-// Texto de un mensaje con atajos "+ Nombre" / "+ @usuario" que se insertan
-// donde está el cursor, contador de caracteres y vista previa de cómo le
-// llega al lead. Lo usan la pizarra de automatizaciones y las acciones de etapa.
+// Texto de un mensaje: la caja crece sola con el texto (sin barras de
+// desplazamiento) y el contador aparece solo cerca del límite. Lo usan la
+// pizarra de automatizaciones y las acciones de etapa.
+// (Los {{nombre}} / {{usuario}} de flujos viejos se siguen reemplazando al mandar.)
 
 /** {{nombre}} → [Nombre] para leerlo como persona. */
 export function conVariables(t: string) {
@@ -11,20 +12,19 @@ export function conVariables(t: string) {
 }
 
 export default function TextoConVariables({
-  valor, onCambio, filas = 4, placeholder, max = 1000, linea = false, autoFoco, invalido, onBlur, etiqueta,
+  valor, onCambio, filas = 3, placeholder, max = 1000, linea = false, autoFoco, invalido, onBlur, etiqueta,
 }: {
   valor: string; onCambio: (v: string) => void; filas?: number; placeholder?: string; max?: number;
   linea?: boolean; autoFoco?: boolean; invalido?: boolean; onBlur?: () => void; etiqueta?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
-  function insertar(variable: string) {
+  // La caja mide lo que mide el texto: nunca queda texto escondido detrás de un scroll.
+  useLayoutEffect(() => {
     const el = ref.current;
-    const ini = el?.selectionStart ?? valor.length;
-    const fin = el?.selectionEnd ?? valor.length;
-    const nuevo = `${valor.slice(0, ini)}${variable}${valor.slice(fin)}`;
-    onCambio(nuevo);
-    requestAnimationFrame(() => { el?.focus(); const pos = ini + variable.length; el?.setSelectionRange(pos, pos); });
-  }
+    if (linea || !el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [valor, linea]);
   const largo = valor.length;
   return (
     <div>
@@ -32,14 +32,9 @@ export default function TextoConVariables({
         ? <Entrada ref={ref as any} value={valor} onChange={(e) => onCambio(e.target.value)} placeholder={placeholder} autoFocus={autoFoco}
             invalido={invalido} onBlur={onBlur} aria-label={etiqueta} />
         : <AreaTexto ref={ref as any} value={valor} onChange={(e) => onCambio(e.target.value)} rows={filas} placeholder={placeholder} autoFocus={autoFoco}
-            className="resize-y" invalido={invalido} onBlur={onBlur} aria-label={etiqueta} />}
-      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-        <button type="button" onClick={() => insertar('{{nombre}}')} className="ui-foco min-h-[28px] rounded-md border border-[var(--border-hairline)] px-2.5 hover:bg-[var(--surface-1)]">+ Nombre</button>
-        <button type="button" onClick={() => insertar('{{usuario}}')} className="ui-foco min-h-[28px] rounded-md border border-[var(--border-hairline)] px-2.5 hover:bg-[var(--surface-1)]">+ @usuario</button>
-        <span className="ml-auto cifras" style={{ color: largo > max ? 'var(--status-critical)' : undefined }}>{largo}/{max}</span>
-      </div>
-      {/\{\{\s*(nombre|usuario)\s*\}\}/i.test(valor) && (
-        <div className="mt-1 text-[11px] text-[var(--text-muted)]">Así le llega: «{conVariables(valor).replace(/\[Nombre\]/g, 'Sofía').replace(/\[@usuario\]/g, '@sofi.coach').slice(0, 90)}»</div>
+            className="!resize-none !overflow-hidden" invalido={invalido} onBlur={onBlur} aria-label={etiqueta} />}
+      {largo > max * 0.8 && (
+        <div className="mt-1 text-right text-[11px] cifras" style={{ color: largo > max ? 'var(--status-critical)' : 'var(--text-muted)' }}>{largo}/{max}</div>
       )}
     </div>
   );

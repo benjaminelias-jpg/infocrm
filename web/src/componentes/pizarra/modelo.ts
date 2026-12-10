@@ -95,6 +95,13 @@ export const CAMPOS_SISTEMA: CampoUsuario[] = [
 ];
 /** Botones que siguen el flujo (los de link solo abren el link). */
 /** Botón que abre un link (no sigue el flujo). Con `url` vacío también: así se avisa que falta el link. */
+/** Lo que sale antes del primer mensaje tras un comentario (si no se cambia). Igual que en el servidor. */
+export const APERTURA_TEXTO = '¡Hola! 👋 Gracias por tu comentario. Tocá el botón y te lo mando por acá 👇';
+export const APERTURA_BOTON = '¡Sí, quiero!';
+/** «GUIA, QUIERO» → ['GUIA', 'QUIERO'] (las palabras clave van separadas por coma). */
+export const palabrasDe = (s: any): string[] => String(s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+/** Igual que el servidor: sin mayúsculas, tildes ni signos («Guía!» = «guia»). */
+export const claveDePalabra = (s: string) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 export const esLink = (b: any): boolean => typeof b?.url === 'string';
 export const botonesFlujo = (n: Paso): any[] => (Array.isArray(n.botones) ? n.botones.filter((b: any) => !esLink(b)) : []);
 /** Un solo texto con botones (sin links): sirve de primer mensaje tras un comentario sin necesitar apertura. */
@@ -250,7 +257,7 @@ export const nuevoBoton = (titulo = '') => ({ id: uid(), titulo, siguiente: null
 export function nuevaPregunta(pos: { x: number; y: number }): Paso[] {
   const seguimiento = nuevoPaso('mensaje', {
     x: Math.round(pos.x + 340), y: Math.round(pos.y + 190),
-    bloques: [{ id: uid(), tipo: 'texto', texto: '¿Pudiste verlo, {{nombre}}? 🙌' }],
+    bloques: [{ id: uid(), tipo: 'texto', texto: '¿Pudiste verlo? 🙌' }],
   });
   const pregunta = nuevoPaso('mensaje', {
     x: Math.round(pos.x), y: Math.round(pos.y), espera: 'respuesta', guardar_en: '',

@@ -56,10 +56,10 @@ const PLANTILLAS: Plantilla[] = [
       // 3 h + 18 h = 21 h: entra en las 24 h que Instagram deja escribirle desde su último mensaje.
       n('esperar_respuesta', { limite_min: 180, sin: [
         n('condicion', { campo: 'agendo', si: [], no: [
-          n('enviar_dm', { texto: '¡Hola {{nombre}}! ¿Pudiste ver los horarios? Si no te queda ninguno, decime y lo acomodamos 🙌' }),
+          n('enviar_dm', { texto: '¡Hola! ¿Pudiste ver los horarios? Si no te queda ninguno, decime y lo acomodamos 🙌' }),
           n('esperar_respuesta', { limite_min: 1080, sin: [
             n('condicion', { campo: 'agendo', si: [], no: [
-              n('enviar_dm', { texto: '{{nombre}}, ¿lo vemos esta semana? Decime qué día y horario te queda cómodo y te lo reservo 📅' }),
+              n('enviar_dm', { texto: '¿Lo vemos esta semana? Decime qué día y horario te queda cómodo y te lo reservo 📅' }),
               n('etiquetar', { etiqueta: 'seguimiento-sin-respuesta' }),
             ] }),
           ] }),
@@ -73,7 +73,7 @@ const PLANTILLAS: Plantilla[] = [
     desc: 'Comentan GUIA → una pregunta que filtra (etiqueta según lo que toca) → tu audio y tu lead magnet. Si agradece, a las 20 h le preguntás cómo le fue; si no responde en 22 h, seguimiento y otra etiqueta.',
     pasos: () => [
       n('responder_comentario', { texto: '¡Te escribí por DM! 📩' }),
-      n('pregunta', { texto: '¡Hola {{nombre}}! 👋 Antes de pasarte la guía, contame: ¿ya vendés algún curso o servicio?', opciones: [
+      n('pregunta', { texto: '¡Hola! 👋 Antes de pasarte la guía, contame: ¿ya vendés algún curso o servicio?', opciones: [
         op('Sí, ya vendo', [n('etiquetar', { etiqueta: 'ya-vende' })]),
         op('Todavía no', [n('etiquetar', { etiqueta: 'principiante' })]),
       ] }),
@@ -83,11 +83,11 @@ const PLANTILLAS: Plantilla[] = [
       // Si responde (un «gracias» o lo que sea) sigue abajo; si en 22 h no responde, va por «sin».
       // 22 h y 20 h: Instagram solo deja escribirle dentro de las 24 h desde su último mensaje.
       n('esperar_respuesta', { limite_min: 1320, sin: [
-        n('enviar_dm', { texto: '¡Hola {{nombre}}! ¿Pudiste escuchar el audio y ver la guía? Si te quedó alguna duda, escribime 🙌' }),
+        n('enviar_dm', { texto: '¡Hola! ¿Pudiste escuchar el audio y ver la guía? Si te quedó alguna duda, escribime 🙌' }),
         n('etiquetar', { etiqueta: 'seguimiento-lead-magnet' }),
       ] }),
       n('esperar', { minutos: 1200 }),
-      n('enviar_dm', { texto: '¡Hola {{nombre}}! ¿Qué tal te fue con la guía? ¿Pudiste aplicar algo? 🙌' }),
+      n('enviar_dm', { texto: '¡Hola! ¿Qué tal te fue con la guía? ¿Pudiste aplicar algo? 🙌' }),
     ],
   },
   {
@@ -95,7 +95,7 @@ const PLANTILLAS: Plantilla[] = [
     desc: 'Comentan GUIA → respondés el comentario y por DM le preguntás; al tocar el botón le llega la guía.',
     pasos: () => [
       n('responder_comentario', { texto: '¡Te lo mandé por DM! 📩' }),
-      n('pregunta', { texto: '¡Hola {{nombre}}! 👋 ¿Te paso la guía?', opciones: [op('¡Sí, pasámela!', [
+      n('pregunta', { texto: '¡Hola! 👋 ¿Te paso la guía?', opciones: [op('¡Sí, pasámela!', [
         n('enviar_recurso', { recurso_id: '', _prefiere: 'pdf' }),
         n('etiquetar', { etiqueta: 'pidió-guía' }),
         n('mover_etapa', { etapa_slug: '', _prefiere: 'conversa|interesad' }),
@@ -107,12 +107,12 @@ const PLANTILLAS: Plantilla[] = [
     desc: 'Le mandás tu audio y le proponés una llamada. Si dice que no, le hacés seguimiento al día siguiente.',
     pasos: () => [
       n('responder_comentario', { texto: '¡Te escribí por DM! 🙌' }),
-      n('pregunta', { texto: '¡Hola {{nombre}}! ¿Te mando un audio contándote cómo funciona?', opciones: [op('Sí, dale 🙌', [
+      n('pregunta', { texto: '¡Hola! ¿Te mando un audio contándote cómo funciona?', opciones: [op('Sí, dale 🙌', [
         n('enviar_recurso', { recurso_id: '', _prefiere: 'audio' }),
         n('pregunta', { texto: '¿Querés que agendemos una llamada corta para ver tu caso?', opciones: [
           op('Sí, agendemos', [n('enviar_dm', { texto: 'Elegí el horario que te quede cómodo 👉 https://' }), n('mover_etapa', { etapa_slug: '', _prefiere: 'llamada|reuni|agend' }), n('notificar', { texto: 'Quiere agendar llamada' })]),
           // 22 h (no 1 día): Instagram solo deja escribir dentro de las 24 h desde su último mensaje.
-          op('Ahora no', [n('etiquetar', { etiqueta: 'seguimiento' }), n('esperar', { minutos: 1320 }), n('enviar_dm', { texto: '¡Hola {{nombre}}! ¿Pudiste escuchar el audio? Cualquier duda acá estoy 🙌' })]),
+          op('Ahora no', [n('etiquetar', { etiqueta: 'seguimiento' }), n('esperar', { minutos: 1320 }), n('enviar_dm', { texto: '¡Hola! ¿Pudiste escuchar el audio? Cualquier duda acá estoy 🙌' })]),
         ] }),
       ])] }),
     ],
@@ -121,7 +121,7 @@ const PLANTILLAS: Plantilla[] = [
     slug: 'calificar', nombre: 'Calificar al lead', icono: '🎯', disparo: 'dm', palabra_clave: 'INFO',
     desc: 'Le preguntás en qué etapa está y según lo que toca va a un camino distinto (el que factura, directo al closer).',
     pasos: () => [
-      n('pregunta', { texto: '¡Gracias por escribir, {{nombre}}! Para ayudarte mejor: ¿en qué etapa estás?', opciones: [
+      n('pregunta', { texto: '¡Gracias por escribir! Para ayudarte mejor: ¿en qué etapa estás?', opciones: [
         op('Recién empiezo', [n('etiquetar', { etiqueta: 'principiante' }), n('enviar_dm', { texto: '¡Genial! Te dejo por dónde arrancar 👇' })]),
         op('Ya facturo', [n('etiquetar', { etiqueta: 'factura' }), n('asignar', { rol: 'setter' }), n('notificar', { texto: 'Lead que ya factura' })]),
         op('Quiero escalar', [n('etiquetar', { etiqueta: 'high-ticket' }), n('asignar', { rol: 'closer' }), n('mover_etapa', { etapa_slug: '', _prefiere: 'conversa|interesad' }), n('notificar', { texto: 'Lead caliente: quiere escalar' })]),
@@ -133,7 +133,7 @@ const PLANTILLAS: Plantilla[] = [
     desc: 'Le pedís el email, esperás su respuesta, lo guardás en su ficha y le mandás la clase.',
     pasos: () => [
       n('responder_comentario', { texto: '¡Listo! Mirá tus DMs 📩' }),
-      n('pregunta', { texto: '¡Hola {{nombre}}! ¿Te paso la clase gratis?', opciones: [op('¡Sí!', [
+      n('pregunta', { texto: '¡Hola! ¿Te paso la clase gratis?', opciones: [op('¡Sí!', [
         n('enviar_dm', { texto: 'Genial 🙌 ¿A qué email te la mando?' }),
         n('esperar_respuesta', { guardar_en: 'email' }),
         n('enviar_dm', { texto: '¡Listo! Acá tenés el acceso a la clase 🎥 https://' }),
@@ -145,7 +145,7 @@ const PLANTILLAS: Plantilla[] = [
     slug: 'historias', nombre: 'Respuesta a historias', icono: '⭕', disparo: 'historia', palabra_clave: '',
     desc: 'Cada vez que alguien responde una historia, le contestás al instante y avisás al setter.',
     pasos: () => [
-      n('pregunta', { texto: '¡Gracias por responder, {{nombre}}! 🙌 ¿Querés que te cuente cómo te puedo ayudar?', opciones: [op('¡Sí, contame!', [
+      n('pregunta', { texto: '¡Gracias por responder! 🙌 ¿Querés que te cuente cómo te puedo ayudar?', opciones: [op('¡Sí, contame!', [
         n('enviar_dm', { texto: '¡Genial! Contame: ¿qué te gustaría lograr?' }),
         n('notificar', { texto: 'Respondió una historia' }),
       ])] }),
@@ -155,7 +155,7 @@ const PLANTILLAS: Plantilla[] = [
     slug: 'venta-link', nombre: 'Venta directa con link', icono: '💳', disparo: 'dm', palabra_clave: 'PRECIO, LINK',
     desc: 'Te piden el precio por DM → le mandás el link de pago y avisás al equipo.',
     pasos: () => [
-      n('pregunta', { texto: '¡Hola {{nombre}}! 👋 ¿Te paso el precio y el link para sumarte?', opciones: [op('Sí, pasámelo', [
+      n('pregunta', { texto: '¡Hola! 👋 ¿Te paso el precio y el link para sumarte?', opciones: [op('Sí, pasámelo', [
         n('enviar_dm', { texto: 'Te paso todo 👇\n\nCurso: …\nPrecio: …\nLink de pago: https://' }),
         n('etiquetar', { etiqueta: 'pidió-precio' }),
         n('notificar', { texto: 'Pidió el precio: hacer seguimiento' }),

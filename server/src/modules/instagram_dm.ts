@@ -615,7 +615,7 @@ export function esMensajeDeApertura(p: Paso): boolean {
   return bloques.length === 1 && bloques[0]?.tipo === 'texto' && botonesFlujo(p).length >= 1 && !botonesLink(p).length;
 }
 
-export const APERTURA_TEXTO = '¡Hola {{nombre}}! 👋 Gracias por tu comentario. Tocá el botón y te lo mando por acá 👇';
+export const APERTURA_TEXTO = '¡Hola! 👋 Gracias por tu comentario. Tocá el botón y te lo mando por acá 👇';
 export const APERTURA_BOTON = '¡Sí, quiero!';
 export const PREFIJO_APERTURA = 'ap_';
 
